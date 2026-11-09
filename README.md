@@ -6,15 +6,16 @@ sound is synthesised at runtime.
 
 Installable on demand from the Kilix content catalog as `super-kilix`
 (`kilix games play super-kilix`, or `kilix install super-kilix`). The catalog
-pins commit `e47f6687`; the `main` branch has since only advanced its two
-submodule pins.
+pins commit `e47f6687`; since then the `main` branch has changed only its two
+submodule pins and its documentation.
 
 ![Kilix facing a Vault Guardian in a code-drawn star-vault](docs/screenshot.png)
 
 ## What it does
 
 - A 32-vault campaign across eight districts, generated deterministically from
-  the vault index, each vault with a reachable route and a district Gate boss.
+  the vault index; every vault has a reachable route, and each district ends
+  in a Gate boss vault.
 - Walk, run and micro-thruster boost, variable-height jumps, stomps and
   kickable shell hulls, and a three-tier phase-shell power ladder (Bare,
   Plated, Charged).
