@@ -38,8 +38,11 @@ BIN = super-kilix
 
 all: $(BIN)
 
-$(BIN): $(OBJ) $(VENDOR_OBJ) $(KILIX_GAME_KIT_LIB)
-	$(CC) $(LDFLAGS) -o $@ $(OBJ) $(VENDOR_OBJ) $(KILIX_GAME_KIT_LIB) $(LDLIBS)
+src/art.o: src/art.S $(wildcard assets/*.ppm)
+	$(CC) -c -o $@ $<
+
+$(BIN): $(OBJ) src/art.o $(VENDOR_OBJ) $(KILIX_GAME_KIT_LIB)
+	$(CC) $(LDFLAGS) -o $@ $(OBJ) src/art.o $(VENDOR_OBJ) $(KILIX_GAME_KIT_LIB) $(LDLIBS)
 
 # Game modules build with the strict warpath set ($(GAME_CFLAGS)); the explicit
 # vendor-object rule below (base set only) takes precedence for VENDOR_OBJ.
@@ -158,6 +161,9 @@ sanitize:
 	$(MAKE)
 
 install: $(BIN)
+
+src/art.o: src/art.S $(wildcard assets/*.ppm)
+	$(CC) -c -o $@ $<
 	install -Dm755 $(BIN) "$(DESTDIR)$(PREFIX)/bin/$(BIN)"
 	install -Dm644 docs/super-kilix.6 "$(DESTDIR)$(PREFIX)/share/man/man6/super-kilix.6"
 
@@ -166,7 +172,7 @@ uninstall:
 	rm -f "$(DESTDIR)$(PREFIX)/share/man/man6/super-kilix.6"
 
 clean:
-	rm -f $(OBJ) $(VENDOR_OBJ) $(OBJ:.o=.d) $(BIN) render_*.ppm render_*.png
+	rm -f $(OBJ) src/art.o $(VENDOR_OBJ) $(OBJ:.o=.d) $(BIN) render_*.ppm render_*.png
 
 -include $(OBJ:.o=.d)
 
