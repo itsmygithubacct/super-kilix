@@ -6,7 +6,7 @@ Run the terraces of eight derelict machine districts. Catch a flight pin on the 
 
 ## Play
 
-In Kilix, run `kilix games play super-kilix` to play the catalog's pinned release. To build this checkout on Linux, use a C11 compiler with GNU-compatible assembler, make, zlib development headers, libm and pthreads. Play in a terminal that supports the Kitty graphics protocol. Audio uses an available system playback sink.
+In [Kilix](https://github.com/itsmygithubacct/kilix), run `kilix games play super-kilix` to play the catalog's pinned release. To build this checkout on Linux, use a C11 compiler with GNU-compatible assembler, make, zlib development headers, libm and pthreads. Play in a terminal that supports the Kitty graphics protocol. Audio uses an available system playback sink.
 
 ```sh
 git clone --recurse-submodules https://github.com/itsmygithubacct/super-kilix.git
