@@ -70,10 +70,10 @@ test: $(BIN) clean-room-check test-cli
 	cmp -s "$$a" "$$b" || { echo "selftest is not byte-deterministic" >&2; exit 1; }
 	@set -eu; \
 	render_dir=$$(mktemp -d); \
-	trap 'rm -rf "$$render_dir"' EXIT HUP INT TERM; \
+	trap 'rm -f "$$render_dir"/render_*.ppm; rmdir "$$render_dir"' EXIT HUP INT TERM; \
 	SUPER_KILIX_RENDER_DIR="$$render_dir" ./$(BIN) --render-test 7; \
 	set -- "$$render_dir"/render_*.ppm; \
-	[ "$$#" -eq 42 ] || { echo "expected 42 render fixtures, found $$#" >&2; exit 1; }; \
+	[ "$$#" -eq 46 ] || { echo "expected 46 render fixtures, found $$#" >&2; exit 1; }; \
 	for image do \
 		[ -s "$$image" ] || { echo "empty render fixture: $$image" >&2; exit 1; }; \
 		header=$$(head -n 3 "$$image"); set -- $$header; \
@@ -155,7 +155,7 @@ sanitize:
 	# ASan/UBSan without the slow, sink-dependent live playback.
 	PATH= ./$(BIN) --sound-test
 	@render_dir=$$(mktemp -d); \
-	trap 'rm -rf "$$render_dir"' EXIT HUP INT TERM; \
+	trap 'rm -f "$$render_dir"/render_*.ppm; rmdir "$$render_dir"' EXIT HUP INT TERM; \
 	SUPER_KILIX_RENDER_DIR="$$render_dir" ./$(BIN) --render-test 9
 	$(MAKE) clean
 	$(MAKE)

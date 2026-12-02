@@ -5,12 +5,18 @@
 #include "super_kilix.h"
 #include "kitty_terminal_session.h"
 
+#include "kilix_game_loop.h"
+
 #include <errno.h>
 #include <stdlib.h>
 #include <unistd.h>
 
 static kittyts_session terminal;
 static bool presentation_failed;
+static kittyin_gamepads pads;
+static int stick_x, stick_y, pointer_x;
+static bool pad_jump, pad_run, dragging;
+
 
 bool term_init(int *out_width, int *out_height)
 {
@@ -18,6 +24,10 @@ bool term_init(int *out_width, int *out_height)
     presentation_failed = false;
     kittyts_session_init(&terminal);
     kittyts_options_init(&options);
+    kittyin_gamepads_init(&pads);
+    options.mouse_tracking = KITTYIN_MOUSE_TRACKING_DRAG;
+    options.pixel_mouse = true;
+    options.focus_events = true;
     /* The logical scene is 256x240 (16:15); keep the terminal framebuffer in
      * that neighbourhood so sr_scale_canvas need not distort the aspect. */
     options.framebuffer.min_width = 384;
@@ -50,26 +60,84 @@ int term_read_input(void)
         errno = EIO;
         return -1;
     }
+    kittyin_gamepads_poll(&pads, kilix_game_monotonic_ns() / 1000000);
+    kittyin_gamepad_event pad;
+    while (kittyin_gamepads_next(&pads, &pad)) {
+        if (pad.gamepad != 0) continue;
+        if (pad.kind == KITTYIN_GAMEPAD_DISCONNECTED) {
+            stick_x = stick_y = 0;
+            pad_jump = pad_run = false;
+        } else if (pad.kind == KITTYIN_GAMEPAD_AXIS && pad.control < 2) {
+            int direction = pad.value > 12000 ? 1 : pad.value < -12000 ? -1 : 0;
+            int *axis = pad.control == 0 ? &stick_x : &stick_y;
+            if (direction && direction != *axis && !pad.initial && (G.state != GS_PLAYING || G.demo))
+                game_handle_key(pad.control == 0 ? (direction > 0 ? KEY_RIGHT : KEY_LEFT) :
+                                                   (direction > 0 ? KEY_DOWN : KEY_UP));
+            *axis = direction;
+        } else if (pad.kind == KITTYIN_GAMEPAD_BUTTON) {
+            if (pad.control == 0) pad_jump = pad.value != 0;
+            if (pad.control == 4) pad_run = pad.value != 0;
+            if (!pad.value || pad.initial) continue;
+            if (pad.control == 0) {
+                if (G.state == GS_PLAYING && !G.demo) G.player.buffer_tick = (int)G.tick;
+                else game_handle_key(KEY_ENTER);
+            } else if (pad.control == 1) game_handle_key(G.state == GS_PLAYING ? 'x' : KEY_ESC);
+            else if (pad.control == 2) game_handle_key('c');
+            else if (pad.control == 7) game_handle_key(G.state == GS_TITLE ? KEY_ENTER : KEY_ESC);
+        }
+    }
     return kittyts_read_input(&terminal);
 }
 
 bool term_next_key_event(kittykb_event *event)
 {
-    return kittyts_next_key_event(&terminal, event);
+    kittyin_event input;
+    while (kittyts_next_event(&terminal, &input)) {
+        if (input.kind == KITTYIN_EVENT_KEY) {
+            *event = input.data.key;
+            return true;
+        }
+        if (input.kind == KITTYIN_EVENT_FOCUS && !input.data.focus.focused) dragging = false;
+        if (input.kind != KITTYIN_EVENT_MOUSE) continue;
+        kittyin_mouse_event m = input.data.mouse;
+        if (m.action == KITTYIN_MOUSE_RELEASE) {
+            if (m.button == 1 || m.button == 0) dragging = false;
+            continue;
+        }
+        int w = G.W, h = w * LOGICAL_H / LOGICAL_W;
+        if (h > G.H) { h = G.H; w = h * LOGICAL_W / LOGICAL_H; }
+        if (w <= 0 || h <= 0) continue;
+        int px = m.x - kittyts_origin_x(&terminal) - (G.W-w)/2;
+        int py = m.y - kittyts_origin_y(&terminal) - (G.H-h)/2;
+        pointer_x = px * LOGICAL_W / w;
+        if (px < 0 || py < 0 || px >= w || py >= h) continue;
+        if (m.action == KITTYIN_MOUSE_PRESS) {
+            if (m.button == 1) dragging = G.state == GS_PLAYING && !G.demo;
+            game_pointer(pointer_x, py * LOGICAL_H / h, m.button);
+        }
+    }
+    return false;
 }
 
 bool term_key_down(uint32_t key)
 {
+    float player_x = G.player.x - G.cam_x + PLAYER_W / 2;
+    if (key == KITTYKB_KEY_LEFT && (stick_x < 0 || (dragging && (float)pointer_x < player_x-4))) return true;
+    if (key == KITTYKB_KEY_RIGHT && (stick_x > 0 || (dragging && (float)pointer_x > player_x+4))) return true;
+    if (key == KITTYKB_KEY_DOWN && stick_y > 0) return true;
+    if (key == ' ' && (pad_jump || dragging)) return true;
+    if (key == 'k' && pad_run) return true;
     return kittyts_key_down(&terminal, key);
 }
 
 bool term_has_release_events(void)
 {
-    return kittyts_has_release_events(&terminal);
+    return dragging || stick_x || stick_y || pad_jump || pad_run || kittyts_has_release_events(&terminal);
 }
 
 void term_shutdown(void)
 {
+    kittyin_gamepads_close(&pads);
     kittyts_stop(&terminal);
     presentation_failed = false;
 }

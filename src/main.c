@@ -53,7 +53,7 @@ static bool event_letter(const kittykb_event *event, char lower)
 
 static int game_key(const kittykb_event *event)
 {
-    static const char letters[] = "adhjlmpqrswxz";
+    static const char letters[] = "acdhjklmopqrswxz";
     for (size_t i = 0; i < sizeof letters - 1; i++)
         if (event_letter(event, letters[i])) return letters[i];
     switch (event->key) {
@@ -112,6 +112,8 @@ static void load_empty_grid(int cols, int rows)
     memset(G.projectiles, 0, sizeof G.projectiles);
     memset(G.pickups, 0, sizeof G.pickups);
     G.spawn_cursor = 0;
+    G.pin_col = 0;
+    G.pin_taken = false;
     G.hitstop = 0;          /* no freeze carried in from a prior fixture's impact (M7) */
     G.vault_data.cols = cols;
     G.vault_data.rows = rows;
@@ -677,6 +679,7 @@ static int rules_test(void)
         unsetenv("SUPER_KILIX_NO_PROFILE");
 
         game_init(0, 0, 1);
+        G.volume = 0; G.difficulty = 2; G.scenery = 1; G.flight_log = UINT32_C(1) << 31;
         G.high_score = 123456; G.unlock_district = 5; G.sound_on = false;
         G.practice_mode = false;
         bool wrote = game_profile_save();
@@ -692,6 +695,13 @@ static int rules_test(void)
         game_init(0, 0, 1);                    /* fresh defaults, then auto-load */
         EXPECT(G.high_score == 123456 && G.unlock_district == 5 && !G.sound_on,
                "a reload restores high score, unlock, and the sound flag");
+
+        EXPECT(G.volume == 0 && G.difficulty == 2 && G.scenery == 1 &&
+               G.flight_log == (UINT32_C(1) << 31), "silent volume and final vault pin survive reload");
+        game_profile_write(SK_PROFILE_MAGIC, 1, 42, 3, 1);
+        game_init(0, 0, 1);
+        EXPECT(G.high_score == 42 && G.unlock_district == 3 && G.volume == 4 &&
+               !G.difficulty && !G.scenery && !G.flight_log, "legacy profile gains default settings");
 
         FILE *f = fopen(path, "wb");
         if (f) { fputc('S', f); fclose(f); }   /* truncate to a stub */
@@ -1384,6 +1394,51 @@ static int rules_test(void)
     park_player(4);
     EXPECT(game_validate(error, sizeof error), "post-fixture state validates");
 
+    game_init(512, 480, 42);
+    G.headless = true;
+    bool pins_valid = true;
+    for (int i = 0; i < CAMPAIGN_VAULTS; i++) {
+        game_start(i);
+        if (!G.pin_col || G.vault_data.tiles[G.pin_row][G.pin_col] != T_EMPTY) pins_valid = false;
+    }
+    EXPECT(pins_valid, "all 32 vaults have a flight pin in clear air");
+    game_start(0);
+    G.player.x = (float)(G.pin_col * TILE);
+    G.player.y = (float)(G.pin_row * TILE);
+    idle_ticks(1);
+    EXPECT(G.pin_taken && !G.flight_log, "collecting a pin holds it until the vault exit");
+    G.player.x = (float)(G.vault_data.riser_col * TILE);
+    G.player.y = (float)(G.vault_data.riser_row * TILE);
+    idle_ticks(1);
+    EXPECT(G.flight_log == 1 && G.state == GS_VAULT_CLEAR, "clearing banks the correct chart pin");
+
+    game_start(0);
+    G.player.grounded = false;
+    G.player.vx = 100; G.player.vy = 150;
+    game_handle_key('c');
+    EXPECT(G.player.vx == 25 && G.player.vy < 0, "air brake arrests a fall and trims forward speed");
+    game_handle_key('c');
+    EXPECT(G.player.vx == 25, "second brake is locked until touchdown");
+    G.player.grounded = true;
+    idle_ticks(1);
+    EXPECT(!G.player.brake_spent, "touchdown rearms the brake");
+
+    G.difficulty = 1; game_start(0);
+    EXPECT(G.player.power_tier == 1, "survey grants armour on deployment");
+    int budget = G.charge;
+    G.difficulty = 2; game_start(0);
+    EXPECT(G.charge == budget * 3 / 4, "rush cuts the vault charge budget");
+    load_flat_arena(32); park_player(4);
+    Enemy *walker = place_enemy(0, EN_WALKER, 8, PLAY_ROWS-2);
+    walker->tell = 0; idle_ticks(1);
+    float rush_tell = walker->tell;
+    G.difficulty = 1; walker->tell = 0; idle_ticks(1);
+    EXPECT(rush_tell > walker->tell * 1.9f, "survey gives approaching walkers a longer warning");
+    Enemy *boss = place_enemy(1, EN_GUARDIAN, 12, PLAY_ROWS-2);
+    boss->revive_q = 2; idle_ticks(1);
+    float pace = fabsf(boss->vx);
+    boss->revive_q = 1; idle_ticks(1);
+    EXPECT(pace > 0 && fabsf(boss->vx) > pace, "last core segment speeds up the guardian");
     printf(failures ? "FAIL rules-test (%d)\n" : "PASS rules-test\n", failures);
     return failures ? 1 : 0;
 }
@@ -1599,6 +1654,20 @@ static int input_test(void)
         EXPECT(G.sound_on == before_sound, "the sound toggle flips back");
     }
 
+    game_init(512, 480, 42);
+    game_pointer(20, 177, 1);
+    EXPECT(G.state == GS_SETTINGS, "clicking Settings opens the adjustment panel");
+    game_pointer(180, 148, 1);
+    EXPECT(G.difficulty == 1, "clicking the difficulty row changes deployment rules");
+    game_pointer(10, 220, 1);
+    EXPECT(G.state == GS_TITLE, "settings back returns to its parent");
+    G.high_score = 2450; G.flight_log = 4;
+    for (int i = 0; i < 725; i++) game_tick();
+    EXPECT(G.demo && G.practice_mode && G.state == GS_PLAYING, "idle title runs a practice demonstration");
+    G.W = 800; G.H = 600;
+    game_handle_key(' ');
+    EXPECT(!G.demo && G.state == GS_TITLE && G.flight_log == 4 && G.high_score == 2450 &&
+           G.W == 800 && G.H == 600, "demo dismissal restores progress and keeps a resized viewport");
     printf(failures ? "FAIL input-test (%d)\n" : "PASS input-test\n", failures);
     return failures ? 1 : 0;
 }
@@ -1650,6 +1719,26 @@ static int render_test(uint32_t seed)
 
     G.state = GS_TITLE;
     failed |= write_scene(directory, "title"); images++;
+
+    game_handle_key('o');
+    failed |= write_scene(directory, "settings"); images++;
+    game_handle_key(KEY_ESC);
+    for (int i = 0; i < 790 && (i < 720 || G.demo); i++) game_tick();
+    failed |= write_scene(directory, "demo"); images++;
+    if (G.demo) game_handle_key(KEY_ESC);
+    game_start(0);
+    G.player.x = (float)(G.pin_col * TILE - 18);
+    G.player.y = (float)(G.pin_row * TILE);
+    G.cam_x = fmaxf(0, G.player.x - 100);
+    G.player.grounded = false;
+    G.player.invuln = 0;
+    game_handle_key('c');
+    failed |= write_scene(directory, "flight_pin"); images++;
+    G.scenery = 1;
+    failed |= write_scene(directory, "classic"); images++;
+    game_init(512,480,seed);
+    G.headless = true;
+    G.sound_on = false;
 
     /* Kilix on the authored district-1 vault: idle, then the two opposed walk
      * strides whose differing pixels gate the gait port's correctness. */
@@ -2093,6 +2182,7 @@ static void update_audio(void)
     int track;
     switch (G.state) {
     case GS_TITLE:       track = MUS_TITLE;    break;
+    case GS_SETTINGS:    track = G.settings_parent == GS_TITLE ? MUS_TITLE : bed; break;
     case GS_SELECT:      track = MUS_TITLE;    break;
     case GS_HELP:        track = G.help_return_state == GS_TITLE ? MUS_TITLE : bed; break;
     case GS_VAULT_CLEAR: track = MUS_CLEAR;    break;
@@ -2165,12 +2255,12 @@ static int play(int forced_level)
             if (interrupt_event(&event)) { term_emergency_restore(); G.quit = true; break; }
             int key = game_key(&event);
             if (key < 0) continue;
-            if (held && G.state == GS_PLAYING && continuous_key(key)) continue;
+            if (held && !G.demo && G.state == GS_PLAYING && continuous_key(key)) continue;
             game_handle_key(key);
         }
         if (G.quit) break;
         game_set_held_controls(
-            held,
+            term_has_release_events(),
             term_key_down('a') || term_key_down('A') || term_key_down(KITTYKB_KEY_LEFT),
             term_key_down('d') || term_key_down('D') || term_key_down(KITTYKB_KEY_RIGHT),
             term_key_down('w') || term_key_down('W') || term_key_down(KITTYKB_KEY_UP),

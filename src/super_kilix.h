@@ -248,7 +248,7 @@
  * atomically by kilix-state.  A newer schema or a corrupt/truncated file is ignored
  * without partial application. */
 #define SK_PROFILE_MAGIC   0x534b4c58u   /* "SKLX" — our own tag */
-#define SK_PROFILE_SCHEMA  1u
+#define SK_PROFILE_SCHEMA  2u
 
 /* Game states.  M0 declares the full lifecycle enum; later milestones give the
  * non-title states behaviour.  GS_STATE_COUNT bounds game_validate's range check. */

@@ -353,6 +353,8 @@ static void draw_guardian(const Enemy *e)
     /* a broad menace ring so the set-piece reads as hostile */
     float dr = 0.5f + 0.5f * sinf(G.scene_time * 2.4f + e->home_x * 0.1f);
     ring(cx, y + GUARDIAN_H * 0.5f, 17.0f, 1.2f, 0xfb7185, 0.10f + dr * 0.06f);
+    for (int i = 0; i < GUARDIAN_CORE_HP; i++)
+        rect(cx - 9 + (float)i * 4, y - 8, 3, 2, i < e->revive_q ? 0xffa48a : 0x344151, 1);
     /* arm-pistons */
     line(x + 2.0f, y + 14.0f, x - 2.0f, y + 21.0f, 2.0f, 0x475569, 1);
     line(x + GUARDIAN_W - 2.0f, y + 14.0f, x + GUARDIAN_W + 2.0f, y + 21.0f, 2.0f, 0x475569, 1);

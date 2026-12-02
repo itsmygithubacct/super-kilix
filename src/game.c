@@ -687,7 +687,7 @@ static void guardian_step(Enemy *e, bool dormant)
         if (e->facing == 0) e->facing = -1;
         if (e->x <= e->home_x - GUARDIAN_RANGE)      e->facing = 1;
         else if (e->x >= e->home_x + GUARDIAN_RANGE) e->facing = -1;
-        e->vx = (float)e->facing * GUARDIAN_PACE;
+        e->vx = (float)e->facing * GUARDIAN_PACE * (e->revive_q == 1 ? 1.65f : 1.0f);
         float dx = e->vx * TICK_DT;
         e->x += dx;
         if (enemy_hits_solid(e, e->x, e->y)) { e->x -= dx; e->facing = -e->facing; }
@@ -747,7 +747,8 @@ static void update_enemy(Enemy *e)
 
     if (dormant) { e->vx = 0.0f; enemy_fall(e); return; }
     if (e->tell < 1.0f) {                       /* telegraphing: ramp, do not move */
-        e->tell = fminf(1.0f, e->tell + TELL_RATE * TICK_DT * (G.difficulty == 1 ? 0.65f : G.difficulty == 2 ? 1.35f : 1.0f));
+        static const float tell_speed[] = {1.0f, 0.65f, 1.35f};
+        e->tell = fminf(1.0f, e->tell + TELL_RATE * TICK_DT * tell_speed[G.difficulty]);
         e->vx = 0.0f;
         enemy_fall(e);
         return;
@@ -1490,7 +1491,7 @@ static void clear_vault(int goal_bonus)
 {
     if (G.pin_taken && !G.practice_mode)
         G.flight_log |= UINT32_C(1) << G.level;
-    G.score += goal_bonus;
+    G.score += goal_bonus + (G.pin_taken ? 500 : 0);
     grant_score_thresholds();
     if (!G.practice_mode && G.score > G.high_score) G.high_score = G.score;
     if (!G.headless && !G.practice_mode) game_profile_save();
@@ -1614,6 +1615,11 @@ void game_load_level(int level)
 
 void game_start_at(int level, bool practice)
 {
+    if (G.state == GS_TITLE) {
+        G.lives = START_LIVES;
+        G.score = G.motes = G.deaths = 0;
+        G.next_extra_life = EXTRA_LIFE_STEP;
+    }
     G.practice_mode = practice;
     game_load_level(level);
 }
@@ -1713,10 +1719,12 @@ bool game_profile_write(uint32_t magic, uint32_t schema,
     memset(&p, 0, sizeof p);
     p.magic = magic;
     p.schema = schema;
-    p.volume_code = (uint8_t)(G.volume + 1);
-    p.difficulty = (uint8_t)G.difficulty;
-    p.scenery = (uint8_t)G.scenery;
-    p.flight_log = G.flight_log;
+    if (schema >= 2) {
+        p.volume_code = (uint8_t)(G.volume + 1);
+        p.difficulty = (uint8_t)G.difficulty;
+        p.scenery = (uint8_t)G.scenery;
+        p.flight_log = G.flight_log;
+    }
     p.high_score = high_score;
     p.unlock_district = unlock;
     p.sound_on = (uint8_t)(sound_on ? 1 : 0);
@@ -2005,6 +2013,41 @@ void game_handle_key(int key)
     }
 }
 
+/* Pointer coordinates are in the same logical pixels used to paint the menus. */
+void game_pointer(int x, int y, int button)
+{
+    if (x < 0 || y < 0 || x >= LOGICAL_W || y >= LOGICAL_H) return;
+    if (G.demo) { end_demo(); return; }
+    G.idle_ticks = 0;
+    if (G.state == GS_PLAYING) {
+        if (button == 1) G.player.buffer_tick = (int)G.tick;
+        else if (button == 2) game_handle_key('c');
+        else if (button == 3) game_handle_key('x');
+        return;
+    }
+    if (button == 3) { game_handle_key(KEY_ESC); return; }
+    if (button != 1) return;
+    if (G.state == GS_TITLE && x >= 12 && x < 244 && y >= 121 && y < 206) {
+        G.menu_choice = (y - 121) / 17;
+        game_handle_key(KEY_ENTER);
+    } else if (G.state == GS_SELECT && x >= 146 && x < 238 && y >= 48 && y < 211) {
+        int row = (y - 48) / 21;
+        if (row < G.unlock_district && (x-146)%24 < 20 && (y-48)%21 < 16) {
+            G.sel_index = row * 4 + (x-146)/24;
+            game_handle_key(KEY_ENTER);
+        }
+    } else if (G.state == GS_SETTINGS) {
+        if (y >= 112 && y < 180) {
+            G.setting_row = (y-112)/24;
+            game_handle_key(KEY_RIGHT);
+        } else if (y >= 212) game_handle_key(KEY_ESC);
+    } else if (G.state == GS_PAUSED && x >= 40 && x < 216 && y >= 102 && y < 187) {
+        static const int commands[] = {KEY_ENTER, 'h', 'r', 'q', 'o'};
+        game_handle_key(commands[(y-102)/17]);
+    } else if (G.state == GS_HELP) game_handle_key(y >= 212 ? KEY_ESC : KEY_RIGHT);
+    else if (G.state == GS_VICTORY || G.state == GS_GAMEOVER) game_handle_key(KEY_ENTER);
+}
+
 /* ---------------------------------------------------------------- autopilot */
 
 /* A deterministic bot that runs toward the vault exit and buffers a jump when a
@@ -2078,6 +2121,10 @@ void game_autopilot(void)
         int land = lead_col + ARC_LAND * dir;
         bool land_solid = game_tile_solid(land,        baseline) &&
                           game_tile_solid(land - dir,  baseline);
+        /* A stomp can shorten the horizontal arc. Give the lip priority over
+         * optional machine jumps whenever the intermediate ground falls away. */
+        for (int step = 1; step <= ARC_LAND && land_solid; step++)
+            land_solid = game_tile_solid(lead_col + step * dir, baseline);
         if (!land_solid) machine_ahead = false;
     }
     bool want_jump = wall_ahead || gap_ahead || stalled || machine_ahead;
@@ -2183,8 +2230,7 @@ void game_tick(void)
         fabsf(G.player.x + PLAYER_W / 2 - (float)(G.pin_col * TILE + 8)) < 13 &&
         fabsf(G.player.y + PLAYER_H / 2 - (float)(G.pin_row * TILE + 8)) < 16) {
         G.pin_taken = true;
-        G.score += 500;
-        grant_score_thresholds();
+
         sound_play(SFX_PICKUP, 0.8f, 1.3f);
     }
     update_camera();
