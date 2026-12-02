@@ -109,10 +109,10 @@ bool term_next_key_event(kittykb_event *event)
         if (w <= 0 || h <= 0) continue;
         int px = m.x - kittyts_origin_x(&terminal) - (G.W-w)/2;
         int py = m.y - kittyts_origin_y(&terminal) - (G.H-h)/2;
-        pointer_x = px * LOGICAL_W / w;
         if (px < 0 || py < 0 || px >= w || py >= h) continue;
+        pointer_x = px * LOGICAL_W / w;
         if (m.action == KITTYIN_MOUSE_PRESS) {
-            if (m.button == 1) dragging = G.state == GS_PLAYING && !G.demo;
+            if (m.button == 1) dragging = G.state == GS_PLAYING && !G.demo && py * LOGICAL_H / h < 208;
             game_pointer(pointer_x, py * LOGICAL_H / h, m.button);
         }
     }

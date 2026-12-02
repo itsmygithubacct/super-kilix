@@ -801,6 +801,8 @@ static void draw_tile(int col, int row)
         rect(x + 2, y, TILE - 4, 3, b->star, 0.7f);
         line(x + 5, y, x + 5, y + TILE, 1, sr_scale_rgb(b->conduit, 1.4f), 0.6f);
         line(x + 11, y, x + 11, y + TILE, 1, sr_scale_rgb(b->conduit, 1.4f), 0.6f);
+        if (col == G.vault_data.bonus_col && row == 7 && !G.bonus_open)
+            triangle(x+4, y+4, x+12, y+4, x+8, y+9, 0xf6dc95, 1);
         break;
     case T_LEDGE:
         rect(x, y, TILE, 4, 0x5a3410, 1);
@@ -878,6 +880,17 @@ static void draw_playfield(void)
         int y = G.pin_row * TILE - (int)G.cam_y + (int)(2 * sinf(G.scene_time * 4));
         stamp(sk_pin, x, y, 16, 16, true);
     }
+    if (G.pin_spark > 0) {
+        float age = (24.0f - (float)G.pin_spark) / 24.0f;
+        float x = (float)(G.pin_col*TILE+8) - G.cam_x;
+        float y = (float)(G.pin_row*TILE+8) - G.cam_y;
+        for (int i = 0; i < 8; i++) {
+            float angle = (float)i * 0.7854f;
+            float radius = 3 + age * 17;
+            diamond(x + radius*cosf(angle), y + radius*sinf(angle) - 5*age,
+                    1.4f, 2, 0xffce76, 1-age);
+        }
+    }
     draw_player();
     sr_canvas_reset_clip(&logical);
 }
@@ -891,7 +904,7 @@ static void draw_title(void)
     stamp(sk_cover, 0, 0, 256, 72, false);
     rect(0, 72, 256, 168, 0x111322, 1);
     rect(0, 72, 256, 2, 0xf8ba72, 1);
-    text(16, 82, "SUPER KILIX", 0xffd397, 2);
+    text(16, 78, "SUPER KILIX", 0xffd397, 2);
     text(17, 105, "THE DRIFTWAY", 0x8ee4db, 1);
     static const char *const choices[] = {
         "Run the Driftway", "Vault chart", "Field manual", "Settings", "Quit"
@@ -903,7 +916,7 @@ static void draw_title(void)
             rect(12, y-3, 232, 16, 0x283942, 1);
             rect(12, y-3, 3, 16, 0xffbe79, 1);
         }
-        const char *label = i == 0 && G.unlock_district > 1 ? "Continue inward" : choices[i];
+        const char *label = i == 0 && (G.checkpoint || G.unlock_district > 1) ? "Continue inward" : choices[i];
         text(22, y, label, active ? 0xffe7be : 0xbdc9ce, 1);
     }
     char status[40];
@@ -942,8 +955,10 @@ static void draw_hud(void)
     rect(6, 232, 218, 2, 0x374252, 1);
     rect(6, 232, 218 * progress, 2, b->primary, 1);
     if (G.pin_taken || (G.flight_log & (UINT32_C(1) << G.level)))
-        stamp(sk_pin, 232, 213, 16, 16, true);
-    else outline(236,219,8,6,1,0x697787,1);
+        stamp(sk_pin, 210, 213, 16, 16, true);
+    else outline(214,219,8,6,1,0x697787,1);
+    rect(237, 216, 3, 10, 0xa6b7c1, 1);
+    rect(243, 216, 3, 10, 0xa6b7c1, 1);
 
     /* top row: VAULT d-v (left), power-tier chip + AEG (centre), TIME nnn (right) */
     snprintf(buf, sizeof buf, "VAULT %d-%d", G.vault_data.district, G.vault_data.vault);
@@ -1034,8 +1049,7 @@ static void draw_campaign_map(bool selecting)
                 stamp(sk_pin, (int)cx+2, (int)ry, 16, 16, true);
                 continue;
             }
-            char vn[8];
-            snprintf(vn, sizeof vn, "%d", v + 1);
+            char vn[] = {(char)('1' + v), 0};
             text_center(cx + 10.0f, ry + 4.0f, vn, unlocked ? 0xf8fafc : 0x475569, 1);
         }
     }

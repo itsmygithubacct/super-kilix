@@ -475,6 +475,9 @@ static void stamp_object(VaultData *v, int op, int col, int row, int param)
                 (uint8_t)col, (uint8_t)row, (uint8_t)param
             };
         break;
+    case OP_LINK:
+        v->bonus_col = col;
+        break;
     case OP_HIDDEN:
         /* Invisible until bumped (M4); no solid cell is placed at M3 so it can
          * never block the route, but the op is a first-class part of the format. */
@@ -513,7 +516,7 @@ static void stamp_object(VaultData *v, int op, int col, int row, int param)
         break;
     }
     default:
-        /* Reserved / not-yet-implemented op (LINK, SKIP, DECOR, LIFT, ...):
+        /* Reserved / not-yet-implemented op (SKIP, DECOR, LIFT, ...):
          * a no-op in the M3 lowering, but a valid record in the stream. */
         break;
     }

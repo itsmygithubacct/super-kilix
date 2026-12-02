@@ -451,6 +451,7 @@ typedef struct {
     EnemySpawn enemies[MAX_ENEMIES];
     int     enemy_count;
     CacheNode caches[MAX_CACHES];            /* ?-node payloads, parallel to the grid */
+    int     bonus_col;
     int     cache_count;
     char    title[40];                       /* e.g. "1-1 RUST FLATS" */
 } VaultData;
@@ -540,8 +541,9 @@ typedef struct {
     int   hitstop;           /* frozen sim frames remaining (0..HITSTOP_MAX) */
     int   level_start_score; /* score banked at vault entry (a restart rolls back to it) */
     int volume, difficulty, scenery, setting_row, settings_parent;
-    int pin_col, pin_row;
-    bool pin_taken, demo;
+    int pin_col, pin_row, pin_spark;
+    bool pin_taken, demo, bonus_open;
+    int checkpoint;
     uint32_t flight_log;
     int idle_ticks, demo_ticks;
     int   menu_choice;       /* title-menu cursor (0..3) */

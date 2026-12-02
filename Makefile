@@ -73,7 +73,7 @@ test: $(BIN) clean-room-check test-cli
 	trap 'rm -f "$$render_dir"/render_*.ppm; rmdir "$$render_dir"' EXIT HUP INT TERM; \
 	SUPER_KILIX_RENDER_DIR="$$render_dir" ./$(BIN) --render-test 7; \
 	set -- "$$render_dir"/render_*.ppm; \
-	[ "$$#" -eq 46 ] || { echo "expected 46 render fixtures, found $$#" >&2; exit 1; }; \
+	[ "$$#" -eq 47 ] || { echo "expected 47 render fixtures, found $$#" >&2; exit 1; }; \
 	for image do \
 		[ -s "$$image" ] || { echo "empty render fixture: $$image" >&2; exit 1; }; \
 		header=$$(head -n 3 "$$image"); set -- $$header; \

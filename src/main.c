@@ -675,7 +675,10 @@ static int rules_test(void)
     {
         char dir[] = "/tmp/sk_prof_XXXXXX";
         char *made = mkdtemp(dir);
-        if (made) setenv("SUPER_KILIX_DATA_HOME", made, 1);
+        if (!made || setenv("SUPER_KILIX_DATA_HOME", made, 1) != 0) {
+            perror("private profile fixture");
+            return 1;
+        }
         unsetenv("SUPER_KILIX_NO_PROFILE");
 
         game_init(0, 0, 1);
@@ -727,7 +730,9 @@ static int rules_test(void)
                "practice mode never mutates the profile");
 
         unlink(path);
-        if (made) rmdir(made);
+        char *slash = strrchr(path, '/');
+        if (slash) { *slash = 0; rmdir(path); }
+        rmdir(made);
         setenv("SUPER_KILIX_NO_PROFILE", "1", 1);   /* re-disable for the rest of the suite */
         game_init(512, 480, 7);                     /* restore the suite's game state */
         G.headless = true; G.sound_on = false;
@@ -1410,7 +1415,7 @@ static int rules_test(void)
     G.player.x = (float)(G.vault_data.riser_col * TILE);
     G.player.y = (float)(G.vault_data.riser_row * TILE);
     idle_ticks(1);
-    EXPECT(G.flight_log == 1 && G.state == GS_VAULT_CLEAR, "clearing banks the correct chart pin");
+    EXPECT(G.flight_log == 1 && G.checkpoint == 1 && G.state == GS_VAULT_CLEAR, "clearing banks the correct chart pin");
 
     game_start(0);
     G.player.grounded = false;
@@ -1423,6 +1428,14 @@ static int rules_test(void)
     idle_ticks(1);
     EXPECT(!G.player.brake_spent, "touchdown rearms the brake");
 
+    game_start(1);
+    int vent = G.vault_data.bonus_col;
+    G.player.x = (float)(vent * TILE + 2);
+    G.player.y = 7*TILE-PLAYER_H;
+    game_set_held_controls(true,false,false,false,true,false,false);
+    game_tick();
+    EXPECT(vent > 0 && G.bonus_open && G.vault_data.tiles[7][vent+1] == T_LEDGE,
+           "crouching on the marked conduit unfolds the secret gallery");
     G.difficulty = 1; game_start(0);
     EXPECT(G.player.power_tier == 1, "survey grants armour on deployment");
     int budget = G.charge;
@@ -1736,6 +1749,14 @@ static int render_test(uint32_t seed)
     failed |= write_scene(directory, "flight_pin"); images++;
     G.scenery = 1;
     failed |= write_scene(directory, "classic"); images++;
+    game_start(1);
+    G.scenery = 0;
+    G.player.x = (float)(G.vault_data.bonus_col*TILE+2);
+    G.player.y = 7*TILE-PLAYER_H;
+    G.player.invuln = 0;
+    game_set_held_controls(true,false,false,false,true,false,false);
+    for (int i = 0; i < 24; i++) game_tick();
+    failed |= write_scene(directory, "gallery"); images++;
     game_init(512,480,seed);
     G.headless = true;
     G.sound_on = false;
@@ -1838,7 +1859,7 @@ static int render_test(uint32_t seed)
     /* The Gate boss (Vault Guardian) mid-fight: hatch open on its core-tell, a
      * plasma bolt in flight, and a Charged Kilix closing in. */
     {
-        game_start(0);
+        game_start(31);
         memset(G.enemies, 0, sizeof G.enemies);
         memset(G.projectiles, 0, sizeof G.projectiles);
         G.player.x = (float)(31 * TILE);
@@ -2002,7 +2023,7 @@ static int render_test(uint32_t seed)
         G.help_return_state = GS_TITLE;
         G.state = GS_HELP;
         for (int page = 0; page < 3; page++) {
-            char name[16];
+            char name[32];
             snprintf(name, sizeof name, "help_%d", page + 1);
             G.help_page = page;
             failed |= write_scene(directory, name); images++;

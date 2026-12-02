@@ -1491,6 +1491,12 @@ static void clear_vault(int goal_bonus)
 {
     if (G.pin_taken && !G.practice_mode)
         G.flight_log |= UINT32_C(1) << G.level;
+    if (!G.practice_mode) {
+        int next = G.level < CAMPAIGN_VAULTS-1 ? G.level + 1 : G.level;
+        if (next > G.checkpoint) G.checkpoint = next;
+        int district = G.checkpoint / VAULTS_PER_DISTRICT + 1;
+        if (district > G.unlock_district) G.unlock_district = district;
+    }
     G.score += goal_bonus + (G.pin_taken ? 500 : 0);
     grant_score_thresholds();
     if (!G.practice_mode && G.score > G.high_score) G.high_score = G.score;
@@ -1577,6 +1583,8 @@ void game_load_level(int level)
     if (G.difficulty == 1) G.player.power_tier = 1;
     /* Float the pin above a solid terrace, away from the start and exit. */
     G.pin_taken = false;
+    G.bonus_open = false;
+    G.pin_spark = 0;
     G.pin_col = 0;
     int start = 8 + (level * 13) % (G.vault_data.cols / 2);
     for (int c = start; c < G.vault_data.cols - 3 && !G.pin_col; c++) {
@@ -1684,7 +1692,7 @@ typedef struct {
     uint8_t  sound_on;
     uint8_t volume_code, difficulty, scenery;
     uint32_t flight_log;
-    uint8_t reserved[8];
+    uint8_t checkpoint, reserved[7];
 } SkProfile;
 
 static bool profile_disabled(void)
@@ -1724,6 +1732,7 @@ bool game_profile_write(uint32_t magic, uint32_t schema,
         p.difficulty = (uint8_t)G.difficulty;
         p.scenery = (uint8_t)G.scenery;
         p.flight_log = G.flight_log;
+        p.checkpoint = (uint8_t)G.checkpoint;
     }
     p.high_score = high_score;
     p.unlock_district = unlock;
@@ -1755,11 +1764,12 @@ bool game_profile_load(void)
     if (p.schema > SK_PROFILE_SCHEMA) return false;    /* a newer schema: ignore */
     if (p.high_score < 0 || p.unlock_district < 1 || p.unlock_district > DISTRICTS)
         return false;                                  /* out of range: ignore */
-    if (p.volume_code > 5 || p.difficulty > 2 || p.scenery > 1) return false;
+    if (p.volume_code > 5 || p.difficulty > 2 || p.scenery > 1 || p.checkpoint >= CAMPAIGN_VAULTS) return false;
     G.volume = p.volume_code ? p.volume_code - 1 : 4;
     G.difficulty = p.difficulty;
     G.scenery = p.scenery;
     G.flight_log = p.flight_log;
+    G.checkpoint = p.checkpoint;
     G.high_score = p.high_score;
     G.unlock_district = p.unlock_district;
     G.sound_on = p.sound_on != 0;
@@ -1842,7 +1852,8 @@ void game_restart_life(void)
 /* Continue the campaign from the highest unlocked district (never practice). */
 static void continue_campaign(void)
 {
-    game_start_at((G.unlock_district - 1) * VAULTS_PER_DISTRICT, false);
+    int first = (G.unlock_district - 1) * VAULTS_PER_DISTRICT;
+    game_start_at(G.checkpoint > first ? G.checkpoint : first, false);
 }
 
 /* Leave to the title screen: bank progress and reset the transient menu cursors. */
@@ -2020,6 +2031,7 @@ void game_pointer(int x, int y, int button)
     if (G.demo) { end_demo(); return; }
     G.idle_ticks = 0;
     if (G.state == GS_PLAYING) {
+        if (button == 1 && x >= 232 && y >= 208) { game_handle_key('p'); return; }
         if (button == 1) G.player.buffer_tick = (int)G.tick;
         else if (button == 2) game_handle_key('c');
         else if (button == 3) game_handle_key('x');
@@ -2226,10 +2238,28 @@ void game_tick(void)
         lose_life();
         return;
     }
+    /* The paired vent in each second vault unfolds an upper salvage gallery. */
+    VaultData *vault = &G.vault_data;
+    int vent = vault->bonus_col;
+    if (vent > 0 && !G.bonus_open && G.player.grounded &&
+        (G.held_controls ? G.held_down : G.down_latch > 0) &&
+        (int)((G.player.x + PLAYER_W/2) / TILE) == vent &&
+        fabsf(G.player.y + PLAYER_H - 7*TILE) < 1.0f) {
+        for (int step = 1; step <= 8 && vent+step < vault->cols; step++) {
+            int row = step <= 4 ? 7 : 6;
+            if (vault->tiles[row][vent+step] == T_EMPTY)
+                vault->tiles[row][vent+step] = T_LEDGE;
+        }
+        spawn_powerup((float)((vent+6)*TILE+8), 6*TILE, PK_AEGIS, CN_AEGIS, -1);
+        G.bonus_open = true;
+        sound_play(SFX_EXIT_OPEN, 0.65f, 1.25f);
+    }
+    if (G.pin_spark > 0) G.pin_spark--;
     if (G.pin_col && !G.pin_taken &&
         fabsf(G.player.x + PLAYER_W / 2 - (float)(G.pin_col * TILE + 8)) < 13 &&
         fabsf(G.player.y + PLAYER_H / 2 - (float)(G.pin_row * TILE + 8)) < 16) {
         G.pin_taken = true;
+        G.pin_spark = 24;
 
         sound_play(SFX_PICKUP, 0.8f, 1.3f);
     }
