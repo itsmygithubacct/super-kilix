@@ -161,9 +161,6 @@ sanitize:
 	$(MAKE)
 
 install: $(BIN)
-
-src/art.o: src/art.S $(wildcard assets/*.ppm)
-	$(CC) -c -o $@ $<
 	install -Dm755 $(BIN) "$(DESTDIR)$(PREFIX)/bin/$(BIN)"
 	install -Dm644 docs/super-kilix.6 "$(DESTDIR)$(PREFIX)/share/man/man6/super-kilix.6"
 

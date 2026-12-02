@@ -179,6 +179,8 @@ static void update_player(void)
     bool jump  = G.held_controls ? G.held_jump  : G.jump_latch  > 0.0f;
     float dir  = horizontal_axis(left, right);
 
+    if (p->grounded) p->brake_spent = false;
+    if (p->brake_flash > 0) p->brake_flash--;
     p->jump_held = jump;
     p->fastfall  = down && !p->grounded;
     if (dir != 0.0f) p->facing = dir > 0.0f ? 1 : -1;
@@ -745,7 +747,7 @@ static void update_enemy(Enemy *e)
 
     if (dormant) { e->vx = 0.0f; enemy_fall(e); return; }
     if (e->tell < 1.0f) {                       /* telegraphing: ramp, do not move */
-        e->tell = fminf(1.0f, e->tell + TELL_RATE * TICK_DT);
+        e->tell = fminf(1.0f, e->tell + TELL_RATE * TICK_DT * (G.difficulty == 1 ? 0.65f : G.difficulty == 2 ? 1.35f : 1.0f));
         e->vx = 0.0f;
         enemy_fall(e);
         return;
@@ -1486,9 +1488,12 @@ static void charge_tick_update(void)
  * brief clear beat that hands off to the next vault (advance_campaign). */
 static void clear_vault(int goal_bonus)
 {
+    if (G.pin_taken && !G.practice_mode)
+        G.flight_log |= UINT32_C(1) << G.level;
     G.score += goal_bonus;
     grant_score_thresholds();
-    if (G.score > G.high_score) G.high_score = G.score;
+    if (!G.practice_mode && G.score > G.high_score) G.high_score = G.score;
+    if (!G.headless && !G.practice_mode) game_profile_save();
     G.state = GS_VAULT_CLEAR;
     G.state_timer = 1.4f;
     G.hitstop = 0;                            /* no lingering freeze into the clear beat */
@@ -1532,7 +1537,7 @@ static void advance_campaign(void)
         return;
     }
     int nd = next / VAULTS_PER_DISTRICT + 1;
-    if (nd > G.unlock_district) {
+    if (!G.practice_mode && nd > G.unlock_district) {
         G.unlock_district = nd;
         if (!G.practice_mode) game_profile_save();
     }
@@ -1568,6 +1573,22 @@ void game_load_level(int level)
     G.level = level;
     level_build(level, &G.vault_data);
     spawn_player();
+    if (G.difficulty == 1) G.player.power_tier = 1;
+    /* Float the pin above a solid terrace, away from the start and exit. */
+    G.pin_taken = false;
+    G.pin_col = 0;
+    int start = 8 + (level * 13) % (G.vault_data.cols / 2);
+    for (int c = start; c < G.vault_data.cols - 3 && !G.pin_col; c++) {
+        for (int r = 4; r < PLAY_ROWS; r++) {
+            int t = G.vault_data.tiles[r][c];
+            if ((t == T_BEDROCK || t == T_HULL_DARK || t == T_HULL || t == T_LEDGE || t == T_CACHE) &&
+                !G.vault_data.tiles[r-1][c] && !G.vault_data.tiles[r-2][c]) {
+                G.pin_col = c;
+                G.pin_row = r - 2;
+                break;
+            }
+        }
+    }
     /* Reset the machine field + in-flight rivets: a fresh vault re-runs its
      * spawn schedule from a clean slate. */
     memset(G.enemies, 0, sizeof G.enemies);
@@ -1585,6 +1606,7 @@ void game_load_level(int level)
     G.scroll_lock = false;
     /* Charge timer fresh from the vault's budget (level-grammar §10.1). */
     G.charge = G.charge_start = (int)G.vault_data.timer_start;
+    if (G.difficulty == 2) G.charge = G.charge_start = G.charge_start * 3 / 4;
     G.charge_tick = 0;
     G.low_charge_warned = false;
     G.state = GS_PLAYING;
@@ -1622,6 +1644,7 @@ void game_init(int w, int h, uint32_t seed)
     G.rng = seed ? seed : 0x6a09e667u;
     G.state = GS_TITLE;
     G.sound_on = true;
+    G.volume = 4;
     G.lives = START_LIVES;
     G.next_extra_life = EXTRA_LIFE_STEP;
     G.unlock_district = 1;
@@ -1653,7 +1676,9 @@ typedef struct {
     int32_t  high_score;
     int32_t  unlock_district;
     uint8_t  sound_on;
-    uint8_t  reserved[15];
+    uint8_t volume_code, difficulty, scenery;
+    uint32_t flight_log;
+    uint8_t reserved[8];
 } SkProfile;
 
 static bool profile_disabled(void)
@@ -1688,6 +1713,10 @@ bool game_profile_write(uint32_t magic, uint32_t schema,
     memset(&p, 0, sizeof p);
     p.magic = magic;
     p.schema = schema;
+    p.volume_code = (uint8_t)(G.volume + 1);
+    p.difficulty = (uint8_t)G.difficulty;
+    p.scenery = (uint8_t)G.scenery;
+    p.flight_log = G.flight_log;
     p.high_score = high_score;
     p.unlock_district = unlock;
     p.sound_on = (uint8_t)(sound_on ? 1 : 0);
@@ -1718,6 +1747,11 @@ bool game_profile_load(void)
     if (p.schema > SK_PROFILE_SCHEMA) return false;    /* a newer schema: ignore */
     if (p.high_score < 0 || p.unlock_district < 1 || p.unlock_district > DISTRICTS)
         return false;                                  /* out of range: ignore */
+    if (p.volume_code > 5 || p.difficulty > 2 || p.scenery > 1) return false;
+    G.volume = p.volume_code ? p.volume_code - 1 : 4;
+    G.difficulty = p.difficulty;
+    G.scenery = p.scenery;
+    G.flight_log = p.flight_log;
     G.high_score = p.high_score;
     G.unlock_district = p.unlock_district;
     G.sound_on = p.sound_on != 0;
@@ -1760,6 +1794,7 @@ void game_set_held_controls(bool available, bool left, bool right,
  * itself is fixed-height (variable height needs the held path). */
 static void set_press_latch(int key)
 {
+    if (key == 'k') G.run_latch = PRESS_LATCH_S;
     if (key == KEY_LEFT  || key == 'a') G.left_latch  = PRESS_LATCH_S;
     if (key == KEY_RIGHT || key == 'd') G.right_latch = PRESS_LATCH_S;
     if (key == KEY_UP    || key == 'w') G.up_latch    = PRESS_LATCH_S;
@@ -1805,7 +1840,7 @@ static void continue_campaign(void)
 /* Leave to the title screen: bank progress and reset the transient menu cursors. */
 static void return_to_title(void)
 {
-    if (G.score > G.high_score) G.high_score = G.score;
+    if (!G.practice_mode && G.score > G.high_score) G.high_score = G.score;
     if (!G.practice_mode) game_profile_save();
     sound_jet(false, 0.0f);
     G.state = GS_TITLE;
@@ -1850,17 +1885,55 @@ static void clamp_selection(void)
     if (G.sel_index > last) G.sel_index = last;
 }
 
+/* A demo borrows the simulation and restores the title session on exit. */
+static GameState before_demo;
+
+static void end_demo(void)
+{
+    int width = G.W, height = G.H;
+    G = before_demo;
+    G.W = width;
+    G.H = height;
+    G.idle_ticks = 0;
+    sound_jet(false, 0.0f);
+}
+
 void game_handle_key(int key)
 {
+    G.idle_ticks = 0;
+    if (G.demo) { end_demo(); return; }
     if (key >= 'A' && key <= 'Z') key += 'a' - 'A';
 
     /* Sound toggle is global (works in every state). */
     if (key == 'm') { toggle_sound(); return; }
 
+    if ((G.state == GS_TITLE || G.state == GS_PAUSED) && key == 'o') {
+        G.settings_parent = G.state;
+        G.setting_row = 0;
+        G.state = GS_SETTINGS;
+        return;
+    }
     switch (G.state) {
+    case GS_SETTINGS:
+        if (key == KEY_UP || key == 'w') G.setting_row = (G.setting_row + 2) % 3;
+        else if (key == KEY_DOWN || key == 's') G.setting_row = (G.setting_row + 1) % 3;
+        else if (key == KEY_ESC || key == 'q' || key == 'o') G.state = G.settings_parent;
+        else {
+            int dir = key == KEY_LEFT || key == 'a' ? -1 :
+                      key == KEY_RIGHT || key == 'd' || key == KEY_ENTER ? 1 : 0;
+            if (!dir) return;
+            if (G.setting_row == 0) {
+                G.volume = (G.volume + dir + 5) % 5;
+                sound_volume();
+                sound_play(SFX_PICKUP, 0.7f, 1.0f);
+            } else if (G.setting_row == 1) G.difficulty = (G.difficulty + dir + 3) % 3;
+            else G.scenery ^= 1;
+            if (!G.headless && !G.practice_mode) game_profile_save();
+        }
+        return;
     case GS_TITLE:
-        if (key == KEY_UP   || key == 'w') G.menu_choice = (G.menu_choice + 3) % 4;
-        else if (key == KEY_DOWN || key == 's') G.menu_choice = (G.menu_choice + 1) % 4;
+        if (key == KEY_UP   || key == 'w') G.menu_choice = (G.menu_choice + 4) % 5;
+        else if (key == KEY_DOWN || key == 's') G.menu_choice = (G.menu_choice + 1) % 5;
         else if (key == 'h') open_help(GS_TITLE);
         else if (key == 'q' || key == KEY_ESC) G.quit = true;
         else if (key == KEY_ENTER || key == ' ') {
@@ -1870,6 +1943,7 @@ void game_handle_key(int key)
                     clamp_selection();
                     G.state = GS_SELECT; break;                 /* choose a vault */
             case 2: open_help(GS_TITLE); break;                 /* field manual */
+            case 3: game_handle_key('o'); break;
             default: G.quit = true; break;                      /* leave the tether */
             }
         }
@@ -1896,6 +1970,13 @@ void game_handle_key(int key)
     case GS_PLAYING:
         if (key == 'p' || key == KEY_ESC) { G.state = GS_PAUSED; sound_jet(false, 0.0f); return; }
         if (key == 'h') { open_help(GS_PLAYING); return; }
+        if (key == 'c' && !G.player.grounded && !G.player.brake_spent) {
+            G.player.vx *= 0.25f;
+            G.player.vy = fminf(-75.0f, G.player.vy);
+            G.player.brake_spent = true;
+            G.player.brake_flash = 10;
+            sound_play(SFX_JUMP, 0.52f, 1.4f);
+        }
         if (key == 'r') { game_restart_life(); return; }
         if (key == 'x' || key == 'j' || key == 'l') game_fire_pulse();  /* phase-tool fire */
         if (!G.held_controls) set_press_latch(key);
@@ -2023,6 +2104,16 @@ void game_autopilot(void)
 void game_tick(void)
 {
     if (G.quit) return;
+    if (G.state == GS_TITLE && ++G.idle_ticks >= 720) {
+        before_demo = G;
+        game_start_at((int)((G.tick / 720) % DISTRICTS) * VAULTS_PER_DISTRICT, true);
+        G.demo = true;
+        G.demo_ticks = 600;
+    }
+    if (G.demo) {
+        if (--G.demo_ticks <= 0 || G.state != GS_PLAYING) { end_demo(); return; }
+        game_autopilot();
+    }
     G.tick++;
     G.scene_time += TICK_DT;
     (void)game_randf();          /* keep the RNG stream advancing deterministically */
@@ -2087,6 +2178,14 @@ void game_tick(void)
         render_shake(6.0f);
         lose_life();
         return;
+    }
+    if (G.pin_col && !G.pin_taken &&
+        fabsf(G.player.x + PLAYER_W / 2 - (float)(G.pin_col * TILE + 8)) < 13 &&
+        fabsf(G.player.y + PLAYER_H / 2 - (float)(G.pin_row * TILE + 8)) < 16) {
+        G.pin_taken = true;
+        G.score += 500;
+        grant_score_thresholds();
+        sound_play(SFX_PICKUP, 0.8f, 1.3f);
     }
     update_camera();
     /* Left screen wall: the camera never scrolls left, so the world behind cam_x

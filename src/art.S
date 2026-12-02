@@ -24,4 +24,19 @@ sk_pin:
 .global sk_steel
 sk_steel:
     .incbin "assets/steel.ppm", 13
+.global sk_tide
+sk_tide:
+    .incbin "assets/tide.ppm", 15
+.global sk_spires
+sk_spires:
+    .incbin "assets/spires.ppm", 15
+.global sk_drowned
+sk_drowned:
+    .incbin "assets/drowned.ppm", 15
+.global sk_warden
+sk_warden:
+    .incbin "assets/warden.ppm", 15
+.global sk_cinder
+sk_cinder:
+    .incbin "assets/cinder.ppm", 15
 .section .note.GNU-stack,"",@progbits

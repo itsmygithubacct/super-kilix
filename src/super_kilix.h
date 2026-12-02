@@ -12,7 +12,7 @@
 
 #include "kitty_keyboard.h"
 
-#define SK_VERSION "0.0.1"
+#define SK_VERSION "0.2.4"
 
 /* Logical canvas: 256x240 == 16x15 tiles — the narrow scroller window.
  * The HUD overlays the top 2 tile-rows; the authored playfield is 13 rows;
@@ -262,6 +262,7 @@ enum {
     GS_VICTORY,
     GS_HELP,          /* the three-page field manual (M7); returns to help_return_state */
     GS_SELECT,        /* the campaign-map vault selector (M7) */
+    GS_SETTINGS,
     GS_STATE_COUNT
 };
 
@@ -465,6 +466,8 @@ typedef struct {
     bool  jumping;           /* in the ascending phase of a jump */
     bool  thrusting;
     bool  phasing;
+    bool brake_spent;
+    int brake_flash;
     bool  fastfall;          /* Down held while airborne (raised terminal clamp) */
     bool  jump_held;         /* jump control held this tick */
     float coyote;            /* frames of ledge grace remaining */
@@ -536,6 +539,11 @@ typedef struct {
      * HITSTOP_MAX); screen shake lives entirely in render.c and is never stored here. */
     int   hitstop;           /* frozen sim frames remaining (0..HITSTOP_MAX) */
     int   level_start_score; /* score banked at vault entry (a restart rolls back to it) */
+    int volume, difficulty, scenery, setting_row, settings_parent;
+    int pin_col, pin_row;
+    bool pin_taken, demo;
+    uint32_t flight_log;
+    int idle_ticks, demo_ticks;
     int   menu_choice;       /* title-menu cursor (0..3) */
     int   sel_index;         /* campaign-map vault-selector cursor (0..CAMPAIGN_VAULTS-1) */
     int   help_page;         /* field-manual page (0..2) */
@@ -590,6 +598,8 @@ void  game_handle_key(int key);
 void  game_restart_life(void);                /* R: spend a unit, roll unbanked score back,
                                                  preserve elapsed vault time (M7) */
 void  game_fire_pulse(void);                  /* Charged Kilix emits a phase-bolt */
+void game_pointer(int x, int y, int button);
+void sound_volume(void);
 void  game_set_held_controls(bool available, bool left, bool right,
                              bool up, bool down, bool jump, bool boost);
 void  game_autopilot(void);

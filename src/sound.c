@@ -863,6 +863,7 @@ bool sound_init(void)
 
     pcmmix_set_generator(&mixer, chipseq_generator, &seq);   /* the whole seam */
     started = true;
+    sound_volume();
     cur_music = MUS_NONE;
     jet_handle = -1;
     chipseq_set_enabled(&seq, enabled);
@@ -895,11 +896,16 @@ bool sound_is_enabled(void)
     return enabled;
 }
 
+void sound_volume(void)
+{
+    if (started) chipseq_music_set_volume(&seq, (float)G.volume / 4.0f);
+}
+
 void sound_play(int id, float volume, float pitch)
 {
     if (!started || !enabled) return;
     if (id < 0 || id >= SFX_COUNT || id == SFX_JET) return;   /* JET is loop-only (via sound_jet) */
-    (void)chipseq_sfx_play(&seq, sfx_table[id], volume, pitch_semitones(pitch), false);
+    (void)chipseq_sfx_play(&seq, sfx_table[id], volume * (float)G.volume / 4.0f, pitch_semitones(pitch), false);
 }
 
 void sound_jet(bool active, float intensity)
@@ -911,6 +917,7 @@ void sound_jet(bool active, float intensity)
         return;
     }
     float vol = 0.10f + clampf(intensity, 0.0f, 1.0f) * 0.16f;
+    vol *= (float)G.volume / 4.0f;
     int transpose = (int)(clampf(intensity, 0.0f, 1.0f) * 5.0f);   /* revving raises the hiss */
     if (jet_handle > 0 && chipseq_sfx_active(&seq, jet_handle)) {
         chipseq_sfx_set(&seq, jet_handle, vol, transpose);

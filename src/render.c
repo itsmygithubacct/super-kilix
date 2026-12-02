@@ -19,6 +19,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+extern const uint8_t sk_cover[], sk_flats[], sk_cells[], sk_forge[];
+extern const uint8_t sk_tide[], sk_spires[], sk_drowned[], sk_warden[], sk_cinder[];
+extern const uint8_t sk_compass[], sk_pin[], sk_steel[], sk_copper[];
+
 static sr_canvas logical;
 static sr_canvas backdrop;
 static sr_canvas screen;
@@ -157,6 +161,22 @@ static void shape_mark(float cx, float cy, int family, uint32_t color, float alp
         line(cx + 3, cy + 3, cx - 3, cy + 3, 1, color, alpha);
         line(cx - 3, cy + 3, cx, cy - 3, 1, color, alpha);
     } else outline(cx - 3, cy - 3, 6, 6, 1, color, alpha);
+}
+
+static uint32_t art_rgb(const uint8_t *pixel)
+{
+    return ((uint32_t)pixel[0] << 16) | ((uint32_t)pixel[1] << 8) | pixel[2];
+}
+
+static void stamp(const uint8_t *art, int x, int y, int w, int h, bool keyed)
+{
+    for (int j = 0; j < h; j++) {
+        for (int i = 0; i < w; i++) {
+            const uint8_t *pixel = art + (j * w + i) * 3;
+            if (keyed && (pixel[0] | pixel[1] | pixel[2]) < 20) continue;
+            sr_px(&logical, x+i+offset_x, y+j+offset_y, art_rgb(pixel));
+        }
+    }
 }
 
 /* ---------------------------------------------------------------- backdrop */
@@ -600,6 +620,10 @@ static void draw_player(void)
     float y = p->y - G.cam_y;
     if (p->grounded && p->gait_amount > 0.05f)
         ellipse(x + 5.5f, y + 14.5f, 5.5f, 1.3f, 0x020617, 0.38f);
+    if (p->brake_flash) {
+        float radius = 18.0f - (float)p->brake_flash;
+        ring(x+5, y+10, radius, 1, 0xb8fff0, (float)p->brake_flash / 12.0f);
+    }
     bool charged = p->power_tier >= 2;
     /* Landing squash / takeoff stretch: land_squash is +compress .. -stretch, kept in
      * [-2,2] by the sim.  Compress shrinks Kilix a hair and sinks him toward the ground
@@ -683,6 +707,25 @@ static void draw_player(void)
 static void draw_biome_backdrop(void)
 {
     const Biome *b = cur_biome();
+    if (!G.scenery) {
+        static const uint8_t *const views[DISTRICTS] = {
+            sk_flats, sk_cells, sk_tide, sk_spires, sk_cinder, sk_drowned, sk_forge, sk_warden
+        };
+        int district = G.vault_data.district > 0 ? G.vault_data.district - 1 : 0;
+        const uint8_t *vista = views[district];
+        sr_clear(&logical, b->bg_bot);
+        int drift = (int)(G.cam_x * 0.24f) + district * 101;
+        for (int y = 32; y < 208; y++) {
+            int row = (y - 32) * 160 / 176;
+            for (int x = 0; x < LOGICAL_W; x++) {
+                int col = (x + drift) % 1152;
+                if (col >= 576) col = 1151 - col;
+                uint32_t rgb = art_rgb(vista + 3 * (row * 576 + col));
+                logical.px[y * LOGICAL_W + x] = 0xff000000u | sr_mix(rgb, b->bg_top, 0.32f);
+            }
+        }
+        return;
+    }
     for (int i = 0; i < 12; i++) {
         float t = (float)i / 11.0f;
         uint32_t c = sr_mix(b->bg_top, b->bg_bot, t);
@@ -716,7 +759,9 @@ static void draw_tile(int col, int row)
                                      (float)row * 0.3f);
     switch (t) {
     case T_HULL:
-        rect(x, y, TILE, TILE, b->terrace, 1);
+        stamp(G.vault_data.district == 1 || G.vault_data.district == 5 ? sk_copper : sk_steel,
+              (int)x, (int)y, 16, 16, false);
+        rect(x, y, TILE, TILE, b->terrace, 0.25f);
         rect(x, y, TILE, 3, b->primary, 0.9f);
         outline(x, y, TILE, TILE, 1, sr_scale_rgb(b->primary, 0.4f), 0.5f);
         circle(x + 3, y + 12, 1, b->star, 0.4f);
@@ -826,6 +871,11 @@ static void draw_playfield(void)
     draw_enemies();
     draw_projectiles();
     draw_pickups();
+    if (G.pin_col && !G.pin_taken) {
+        int x = G.pin_col * TILE - (int)G.cam_x;
+        int y = G.pin_row * TILE - (int)G.cam_y + (int)(2 * sinf(G.scene_time * 4));
+        stamp(sk_pin, x, y, 16, 16, true);
+    }
     draw_player();
     sr_canvas_reset_clip(&logical);
 }
@@ -836,48 +886,27 @@ static void draw_playfield(void)
  * is original to Kilix's Driftway. */
 static void draw_title(void)
 {
-    uint32_t orange = 0xf97316, cyan = 0x22d3ee;
-    /* an original iris + orbit behind a salvager emblem, centred at the top */
-    for (int r = 34; r > 10; r -= 8)
-        ring(128, 38, (float)r, 1, (r & 2) ? 0x312e81 : 0x164e63, 0.20f);
-    for (int i = 0; i < 12; i++) {
-        float a = G.scene_time * (0.12f + (float)i * 0.006f) + (float)i * 0.73f;
-        circle(128 + cosf(a) * (18.0f + (float)i * 1.6f),
-               38 + sinf(a) * (12.0f + (float)i * 0.8f),
-               (i % 3 == 0) ? 2 : 1, (i & 1) ? cyan : 0xe879f9, 0.45f);
-    }
-    ring(128, 38, 22.0f + sinf(G.scene_time) * 1.5f, 2, 0x475569, 0.8f);
-    circle(128, 38, 18, 0x061326, 0.95f);
-    draw_kilix(116, 22, 2.4f, 1, true, false, 0, G.scene_time * 4.0f);
-
-    /* Wordmark on one baseline, scale 2 (11 chars = 176 px), centred at x=128 so it
-     * never touches either edge: "SUPER" starts at 40, "KILIX" at 136 (ends at 216). */
-    text_shadow(40, 66, "SUPER", orange, 2);
-    text_shadow(136, 66, "KILIX", cyan, 2);
-    text_center(128, 102, "THE DRIFTWAY", 0xf8fafc, 1);
-    line(58, 116, 198, 116, 1, cyan, 0.30f);
-    text_center(128, 120, "RUN THE TETHER INWARD", 0x94a3b8, 1);
-
-    /* the four-item campaign menu with a cursor */
-    static const char *const choices[4] = {
-        "RUN THE DRIFTWAY", "CHOOSE A VAULT", "FIELD MANUAL", "LEAVE THE TETHER"
+    stamp(sk_cover, 0, 0, 256, 72, false);
+    rect(0, 72, 256, 168, 0x111322, 1);
+    rect(0, 72, 256, 2, 0xf8ba72, 1);
+    text(16, 82, "SUPER KILIX", 0xffd397, 2);
+    text(17, 105, "THE DRIFTWAY", 0x8ee4db, 1);
+    static const char *const choices[] = {
+        "Run the Driftway", "Vault chart", "Field manual", "Settings", "Quit"
     };
-    for (int i = 0; i < 4; i++) {
-        float my = 140.0f + (float)i * 16.0f;
-        const char *label = (i == 0 && G.unlock_district > 1) ? "CONTINUE INWARD"
-                                                              : choices[i];
-        if (G.menu_choice == i) {
-            rect(56, my - 2, 144, 14, 0x0e7490, 0.42f);
-            triangle(60, my + 5, 66, my + 1, 66, my + 9, cyan, 1);
+    for (int i = 0; i < 5; i++) {
+        float y = 124 + (float)i * 17;
+        bool active = G.menu_choice == i;
+        if (active) {
+            rect(12, y-3, 232, 16, 0x283942, 1);
+            rect(12, y-3, 3, 16, 0xffbe79, 1);
         }
-        text_center(128, my, label, G.menu_choice == i ? 0xecfeff : 0x94a3b8, 1);
+        const char *label = i == 0 && G.unlock_district > 1 ? "Continue inward" : choices[i];
+        text(22, y, label, active ? 0xffe7be : 0xbdc9ce, 1);
     }
-
-    char status[48];
-    snprintf(status, sizeof status, "BEST %07d   OPEN %d/%d",
-             G.high_score, G.unlock_district, DISTRICTS);
-    text_center(128, 210, status, 0xfcd34d, 1);
-    text_center(128, 224, "ARROWS/WASD + ENTER   H MANUAL", 0x64748b, 1);
+    char status[40];
+    snprintf(status, sizeof status, "BEST %07d    OPEN %d/8", G.high_score, G.unlock_district);
+    text(16, 221, status, 0x92adb7, 1);
 }
 
 /* ------------------------------------------------------------------- HUD */
@@ -904,6 +933,15 @@ static void draw_hud(void)
     rect(0.0f, 0.0f, (float)LOGICAL_W, (float)(HUD_ROWS * TILE), 0x050914, 0.82f);
     line(0.0f, (float)(HUD_ROWS * TILE), (float)LOGICAL_W, (float)(HUD_ROWS * TILE),
          1.0f, b->primary, 0.7f);
+
+    rect(0, 208, 256, 32, 0x111322, 1);
+    text(6, 213, vault_name(G.level), 0xcbd5da, 1);
+    float progress = clampf(G.player.x / (float)(G.vault_data.cols * TILE), 0, 1);
+    rect(6, 232, 218, 2, 0x374252, 1);
+    rect(6, 232, 218 * progress, 2, b->primary, 1);
+    if (G.pin_taken || (G.flight_log & (UINT32_C(1) << G.level)))
+        stamp(sk_pin, 232, 213, 16, 16, true);
+    else outline(236,219,8,6,1,0x697787,1);
 
     /* top row: VAULT d-v (left), power-tier chip + AEG (centre), TIME nnn (right) */
     snprintf(buf, sizeof buf, "VAULT %d-%d", G.vault_data.district, G.vault_data.vault);
@@ -966,7 +1004,9 @@ static void draw_end_card(const char *title, const char *sub, uint32_t color)
 static void draw_campaign_map(bool selecting)
 {
     rect(0.0f, 0.0f, (float)LOGICAL_W, (float)LOGICAL_H, 0x04060e, 0.94f);
-    text_center(128.0f, 8.0f, "THE DRIFTWAY", 0xf8fafc, 2);
+    stamp(sk_compass, 9, 7, 16, 16, true);
+    text(33, 8, "VAULT CHART", 0xffd397, 2);
+    text(10, 32, vault_name(G.sel_index), 0x8ee4db, 1);
 
     int sel_d = G.sel_index / VAULTS_PER_DISTRICT;
     int sel_v = G.sel_index % VAULTS_PER_DISTRICT;
@@ -980,6 +1020,7 @@ static void draw_campaign_map(bool selecting)
         for (int v = 0; v < VAULTS_PER_DISTRICT; v++) {
             float cx = 146.0f + (float)v * 24.0f;
             bool cursor = selecting && d == sel_d && v == sel_v;
+            if (v < 3) line(cx+20, ry+8, cx+24, ry+8, 1, pc, 0.8f);
             outline(cx, ry, 20.0f, 16.0f, 1.0f, pc, unlocked ? 0.9f : 0.4f);
             if (unlocked) rect(cx + 1.0f, ry + 1.0f, 18.0f, 14.0f,
                                sr_scale_rgb(biomes[d].primary, 0.35f), 0.5f);
@@ -987,13 +1028,17 @@ static void draw_campaign_map(bool selecting)
                 float g = 0.5f + 0.5f * sinf(G.scene_time * 6.0f);
                 outline(cx - 2.0f, ry - 2.0f, 24.0f, 20.0f, 1.5f, 0xfcd34d, 0.5f + g * 0.5f);
             }
+            if (G.flight_log & (UINT32_C(1) << (d * 4 + v))) {
+                stamp(sk_pin, (int)cx+2, (int)ry, 16, 16, true);
+                continue;
+            }
             char vn[8];
             snprintf(vn, sizeof vn, "%d", v + 1);
             text_center(cx + 10.0f, ry + 4.0f, vn, unlocked ? 0xf8fafc : 0x475569, 1);
         }
     }
     if (selecting)
-        text_center(128.0f, 226.0f, "ARROWS MOVE   ENTER DIVE   Q BACK", 0x64748b, 1);
+        text_center(128.0f, 226.0f, "ARROWS MOVE  ENTER DIVE  Q BACK", 0x64748b, 1);
 }
 
 /* A framed manual/menu panel. */
@@ -1015,11 +1060,11 @@ static void draw_help(void)
 
     if (G.help_page == 0) {
         static const char *const keys[8] = {
-            "A / D", "SPACE", "SHIFT / K", "S / DOWN", "X / J", "P / ESC", "R", "H M Q"
+            "A / D", "SPACE", "SHIFT / K", "S / DOWN", "X / J", "P / ESC", "R", "C"
         };
         static const char *const acts[8] = {
             "RUN THE TETHER", "SPRING JUMP HOLD", "BOOST TOP SPEED", "FAST-FALL",
-            "PHASE PULSE", "PAUSE", "RESTART VAULT", "MANUAL SOUND LEAVE"
+            "PHASE PULSE", "PAUSE", "RESTART VAULT", "AIR BRAKE"
         };
         for (int i = 0; i < 8; i++) {
             float ry = 50.0f + (float)i * 18.0f;
@@ -1042,7 +1087,7 @@ static void draw_help(void)
         }
     } else {
         static const char *const lines[9] = {
-            "RECOVER STAR-MOTES FOR SCORE.",
+            "FLIGHT PINS ARE WORTH 500.",
             "100 MOTES BANK A SPARE UNIT.",
             "SHELL LADDER:",
             "  BARE > PLATED > CHARGED.",
@@ -1050,7 +1095,7 @@ static void draw_help(void)
             "CHARGED FIRES A PHASE BOLT.",
             "AEGIS MOTE: A BRIEF SHIELD.",
             "GRAB THE RISER HIGH TO SEAL",
-            "A VAULT FOR A BIGGER BONUS."
+            "AND BANK YOUR FLIGHT PIN."
         };
         for (int i = 0; i < 9; i++)
             text(22.0f, 50.0f + (float)i * 17.0f, lines[i],
@@ -1067,15 +1112,15 @@ static void draw_help(void)
 static void draw_pause_overlay(void)
 {
     rect(0.0f, 0.0f, (float)LOGICAL_W, (float)LOGICAL_H, 0x020617, 0.55f);
-    panel(40.0f, 60.0f, 176.0f, 120.0f, 0x67e8f9);
+    panel(40.0f, 60.0f, 176.0f, 140.0f, 0x67e8f9);
     text_center(128.0f, 70.0f, "PAUSED", 0x67e8f9, 2);
     line(56.0f, 96.0f, 200.0f, 96.0f, 1.0f, 0x22d3ee, 0.28f);
-    static const char *const keys[4] = { "P/ESC", "H", "R", "Q" };
-    static const char *const acts[4] = {
-        "RESUME", "FIELD MANUAL", "SPEND A UNIT", "LEAVE"
+    static const char *const keys[5] = { "P/ESC", "H", "R", "Q", "O" };
+    static const char *const acts[5] = {
+        "RESUME", "FIELD MANUAL", "SPEND A UNIT", "LEAVE", "SETTINGS"
     };
-    uint32_t kc[4] = { 0x67e8f9, 0x818cf8, 0xfcd34d, 0xfb7185 };
-    for (int i = 0; i < 4; i++) {
+    uint32_t kc[5] = { 0x67e8f9, 0x818cf8, 0xfcd34d, 0xfb7185, 0x8ee4db };
+    for (int i = 0; i < 5; i++) {
         float ry = 106.0f + (float)i * 17.0f;
         text(54.0f, ry, keys[i], kc[i], 1);
         text(110.0f, ry, acts[i], 0xf8fafc, 1);
@@ -1092,6 +1137,23 @@ void render_frame(void)
     if (G.state == GS_TITLE) {
         sr_blit(&logical, &backdrop, 0, 0);
         draw_title();
+    } else if (G.state == GS_SETTINGS) {
+        sr_clear(&logical, 0x111322);
+        stamp(sk_cover, 0, 0, 256, 72, false);
+        text(12, 82, "SETTINGS", 0xffd397, 2);
+        static const char *const labels[] = { "Volume", "Difficulty", "Renderer" };
+        static const char *const modes[] = { "Standard", "Survey", "Rush" };
+        char volume[8];
+        snprintf(volume, sizeof volume, "%d%%", G.volume * 25);
+        const char *values[] = {volume, modes[G.difficulty], G.scenery ? "Classic" : "Scenic"};
+        for (int i = 0; i < 3; i++) {
+            float y = 116 + (float)i * 24;
+            if (i == G.setting_row) rect(8,y-4,240,20,0x283942,1);
+            text(14,y,labels[i],0xd2dee2,1);
+            text(150,y,values[i],0xffd397,1);
+        }
+        text(12,196,"Left / right to change",0x8ee4db,1);
+        text(12,218,"Back  [Esc]",0xf7e5ca,1);
     } else if (G.state == GS_SELECT) {
         sr_blit(&logical, &backdrop, 0, 0);
         draw_campaign_map(true);
@@ -1118,7 +1180,10 @@ void render_frame(void)
             rect(0.0f, 0.0f, (float)LOGICAL_W, (float)LOGICAL_H, 0xffffff,
                  0.10f * (float)G.hitstop);
         draw_hud();
-        if (G.state == GS_VAULT_CLEAR)
+        if (G.demo) {
+            rect(0,214,256,26,0x101321,0.96f);
+            text_center(128,222,"DEMO   PRESS A KEY TO RETURN",0xffd397,1);
+        } else if (G.state == GS_VAULT_CLEAR)
             draw_banner("VAULT SEALED", "THE WAY OPENS INWARD", 0x4ade80);
         else if (G.state == GS_LIFE_LOST)
             draw_banner("UNIT LOST", NULL, 0xfb7185);
