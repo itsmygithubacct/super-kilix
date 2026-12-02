@@ -913,8 +913,8 @@ static void draw_title(void)
         float y = 124 + (float)i * 17;
         bool active = G.menu_choice == i;
         if (active) {
-            rect(12, y-3, 232, 16, 0x283942, 1);
-            rect(12, y-3, 3, 16, 0xffbe79, 1);
+            rect(12, y-1, 232, 16, 0x283942, 1);
+            rect(12, y-1, 3, 16, 0xffbe79, 1);
         }
         const char *label = i == 0 && (G.checkpoint || G.unlock_district > 1) ? "Continue inward" : choices[i];
         text(22, y, label, active ? 0xffe7be : 0xbdc9ce, 1);
@@ -998,7 +998,7 @@ static void draw_banner(const char *title, const char *sub, uint32_t color)
     rect(0.0f, 96.0f, (float)LOGICAL_W, 48.0f, 0x050914, 0.70f);
     line(0.0f, 96.0f, (float)LOGICAL_W, 96.0f, 1.0f, color, 0.6f);
     line(0.0f, 144.0f, (float)LOGICAL_W, 144.0f, 1.0f, color, 0.6f);
-    text_center(128.0f, 108.0f, title, color, 2);
+    text_center(128.0f, sub ? 99.0f : 104.0f, title, color, 2);
     if (sub) text_center(128.0f, 130.0f, sub, 0xf8fafc, 1);
 }
 
@@ -1006,11 +1006,13 @@ static void draw_banner(const char *title, const char *sub, uint32_t color)
 static void draw_end_card(const char *title, const char *sub, uint32_t color)
 {
     rect(0.0f, 0.0f, (float)LOGICAL_W, (float)LOGICAL_H, 0x03040a, 0.86f);
-    text_center(128.0f, 92.0f, title, color, 3);
+    stamp(G.state == GS_VICTORY ? sk_pin : sk_compass, 120, 62, 16, 16, true);
+    text_center(128.0f, 89.0f, title, color, 2);
     text_center(128.0f, 130.0f, sub, 0xf8fafc, 1);
     char buf[48];
     snprintf(buf, sizeof buf, "SCORE %07d", G.score);
-    text_center(128.0f, 150.0f, buf, 0xfcd34d, 1);
+    text_center(128.0f, 154.0f, buf, 0xfcd34d, 1);
+    if (G.state == GS_VICTORY) text_center(128, 204, "ENTER TO RETURN", 0xa8bec6, 1);
 }
 
 /* The campaign map / vault selector: an 8x4 grid, districts unlocked up to
@@ -1050,7 +1052,7 @@ static void draw_campaign_map(bool selecting)
                 continue;
             }
             char vn[] = {(char)('1' + v), 0};
-            text_center(cx + 10.0f, ry + 4.0f, vn, unlocked ? 0xf8fafc : 0x475569, 1);
+            text_center(cx + 10.0f, ry - 1.0f, vn, unlocked ? 0xf8fafc : 0x475569, 1);
         }
     }
     if (selecting)
