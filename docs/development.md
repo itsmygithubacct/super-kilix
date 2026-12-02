@@ -1,24 +1,14 @@
 # Building, inspecting and testing Super Kilix
 
-Build instructions, campaign and profile inspection, the headless test modes and the source architecture, moved here from the README. Note: the submodule paragraph below predates publication of chip-sequencer; `.gitmodules` now points both submodules at their public `https` remotes, so `git clone --recurse-submodules` works and the `-c protocol.file.allow=always` flag is no longer needed.
-
 ## Build and run
 
-Linux needs a C11 compiler, zlib, libm, pthreads, and a Kitty graphics-protocol
-terminal such as Kitty, Ghostty, or WezTerm.
+On Linux install a C11 compiler, GNU-compatible assembler, make and zlib development headers. Initialise both submodules before building.
 
 ```sh
-# The chiptune-synth library is vendored as a RELATIVE-path submodule from a
-# sibling local checkout until it is published, so submodule commands need git's
-# file-protocol opt-in during local development:
-git -c protocol.file.allow=always submodule update --init --recursive
+git submodule update --init --recursive
 make
 ./super-kilix
 ```
-
-Once the chiptune-synth library is published its `.gitmodules` URL becomes its
-public `https` remote and the `-c protocol.file.allow=always` flag is no longer
-needed; the shared game kit already uses its public remote today.
 
 Start a particular vault for development or testing:
 
@@ -26,7 +16,7 @@ Start a particular vault for development or testing:
 ./super-kilix --level 17
 ```
 
-The title screen continues from the deepest unlocked district; the selector can
+The title screen continues from the deepest saved vault; the selector can
 revisit any unlocked vault. `--level` starts a practice session and never
 changes unlock progress or the campaign high score.
 
@@ -67,7 +57,7 @@ Headless modes (no terminal required):
 | `--selftest [seed] [ticks]` | deterministic whole-campaign simulation; prints `PASS ...` |
 | `--rules-test` | simulation, physics, collision, and campaign-validation fixtures |
 | `--input-test` | held-key and press-only input-funnel fixtures |
-| `--render-test [seed]` | writes 39 deterministic PPM scenes and checks renderer purity |
+| `--render-test [seed]` | writes 47 deterministic PPM scenes and checks renderer purity |
 | `--sound-test` | validates and offline-renders every song and effect; never fatal without a sink |
 | `--dump-level N` | inspect one vault's annotated layout |
 | `--dump-campaign` | print the complete generated manifest |
@@ -88,7 +78,7 @@ renders a fixed span of a district bed twice and asserts the two are identical.
 | `src/main.c` | entry, signal handlers, the fixed-step loop, and every CLI and headless test mode |
 | `src/game.c` | fixed-step physics, collision, camera, enemies, interactions, power ladder, scoring, and the atomic profile |
 | `src/data.c` | the deterministic vault format and campaign generator, validators, and every original name table |
-| `src/render.c` | all code-native art, per-district motifs, the HUD, menus, and logical-to-terminal scaling |
+| `src/render.c` | embedded panoramas and tiles, character drawing, the HUD, menus, and logical-to-terminal scaling |
 | `src/term.c` | the shared Kitty session adapter — the only file that includes the session header |
 | `src/sound.c` | procedural audio: original song and effect data, the synth-plus-mixer seam, and the offline determinism gate |
 

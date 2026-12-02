@@ -11,15 +11,7 @@ jump, ride the phase-shell power ladder, stomp and kick the machines that guard
 each terrace, and reach the riser rail — or, at each district gate, collapse the
 Vault Guardian and step through its opening iris.
 
-Super Kilix is an original side-scrolling platformer in a classic 8-bit
-lineage, unaffiliated with and not endorsed by any prior game or its publisher.
-It copies no code, art, level, text, or audio from any existing work. Like its
-sibling games in the Kilix family it is ISO C11 with **no asset files**: every
-sprite is drawn at runtime from soft-raster primitives and every sound is
-synthesised in memory. Nothing but the vendored libraries, libc, zlib, libm, and
-pthread is required at runtime.
-
-![Kilix facing a Vault Guardian in a code-drawn star-vault](screenshot.png)
+![Braking beside a flight pin](screenshot.png)
 
 ## What is included
 
@@ -55,9 +47,7 @@ pthread is required at runtime.
   suite of headless rules, input, render-purity, audio-determinism, and
   campaign-inspection modes that need no terminal
 
-All game-specific graphics are drawn at runtime from C primitives and all audio
-is synthesised in memory. There are no bitmap, palette, or sound assets to
-install.
+A flight pin in every vault is worth 500 points when banked at the exit. Press C in midair to arrest a fall and trim your horizontal speed. Landing recharges the brake. In the second vault of a district, hold Down on the arrow-marked vent to extend a secret gallery and release an Aegis. At one core segment a guardian accelerates.
 
 ## Controls
 
@@ -73,6 +63,7 @@ install.
 | M | toggle sound |
 | H | open or close the field manual |
 | Q | leave a menu or return to the title from pause |
+| C / O | air brake / settings from title or pause |
 | Ctrl-C | restore the terminal and quit |
 
 Menus use the arrows or WASD and Enter. The game uses Kitty keyboard
@@ -102,3 +93,5 @@ stomp flattens a walker with a flat bounce; a stomped shelled machine retracts t
 a hull that can be kicked into a slide to defeat others. Spending a unit to
 restart rolls back unbanked score while preserving elapsed vault time. Extra
 units are granted at fixed score thresholds, once each.
+
+Mouse, joystick and difficulty controls are listed in the [README](../README.md#controls).

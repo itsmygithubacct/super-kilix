@@ -16,11 +16,7 @@ game:
   every guardian-machine name, the pickup and power-tier names, the wordmark, and
   every line of menu, HUD, and field-manual prose are original to this game and
   its universe.
-- **All art.** Every character, tile, background motif, effect, and HUD element
-  is drawn at runtime from soft-raster primitives — rectangles, outlines,
-  circles, ellipses, lines, triangles, and a built-in bitmap font. Kilix himself
-  is composed from these primitives and animated by the same gait model as his
-  sibling salvage game, sharing that established character but no image data.
+- **Art.** The district panoramas, cover and small atlas pieces were created specifically for this release. Kilix and the guardian machines use original runtime animation. See [art provenance](../assets/PROVENANCE.md).
 - **All audio.** Every song and every effect is an original composition
   synthesised in memory from original data tables. No melody, rhythm, or timbre
   is transcribed, quoted, or lightly altered from any prior work.
@@ -39,31 +35,7 @@ following:
 - No prior game's music, sound dump, or tracker module, and no transcribed
   melody.
 - No prior game's names, characters, wordmark, or menu/manual prose.
-- No generative-image model output, no external recording, and no screenshot of
-  any other work.
-
-There are no asset files of any kind: nothing is loaded from disk at runtime
-except the versioned progress profile the game itself writes.
-
-## Graphics catalog
-
-All game-specific graphics are procedural, drawn each frame from primitives:
-
-- **Kilix** — orange body and dark-orange fur pair, pink inner ears, a dark-teal
-  visor with a cyan glint, cyan magnetic boots, and a violet micro-thruster,
-  animated by a persistent gait phase (body bob, counter-swinging arms,
-  alternating boot lift, a slower higher-amplitude tail), plus the phase-shell
-  silhouette layers for the Plated and Charged tiers and the Aegis shield.
-- **Guardian machines** — each family drawn from primitives with a distinct
-  silhouette and a non-lethal activation tell: ground walkers, a shelled turner
-  and its kickable retracted hull, a wall-vent emerger, an arc-lobbing thrower,
-  and the Vault Guardian and Overseer bosses with an exposed core.
-- **The vault world** — per-district terrain, background motifs, star-fields,
-  pillars, riser rails, gate irises, blocks, and hazards, all composed from the
-  primitive set and camera-scrolled with clipping.
-- **Presentation** — the two-row HUD, the title screen and wordmark, the vault
-  selector, pause, the three field-manual pages, and the clear/life-lost/
-  game-over/victory scenes, all rendered from primitives and the built-in font.
+- No external recording or screenshot of another work.
 
 ## Audio catalog
 

@@ -1,4 +1,4 @@
-.TH SUPER-KILIX 6 "July 2026" "super-kilix 0.0.1" "Games"
+.TH SUPER-KILIX 6 "December 2026" "super-kilix 0.2.4" "Games"
 .SH NAME
 super-kilix \- clean-room Kitty-protocol side-scrolling platformer
 .SH SYNOPSIS
@@ -35,9 +35,8 @@ activation range and shows a visible, non-lethal warning tell before it moves.
 .PP
 The campaign is generated deterministically as a pure function of the vault
 index; every vault has a unique structural signature and a validated,
-reachable route. All art is drawn at runtime from soft-raster primitives and all
-sound is synthesised in memory; the game ships no asset files and needs no other
-game installed. Run without arguments in a Kitty-protocol terminal to play; the
+reachable route. Illustrated vistas and tiles are embedded in the executable.
+The game synthesises its sound in memory. Run without arguments in a Kitty-protocol terminal to play; the
 options below drive deterministic, headless operation for testing and inspection.
 .SH CONTROLS
 .TP
@@ -68,6 +67,9 @@ Open or close the field manual.
 .B Q
 Leave a menu or return to the title from pause.
 .TP
+.B C, O
+Brake once per jump, or open settings from the title or pause menu.
+.TP
 .B Ctrl-C
 Restore the terminal and quit.
 .PP
@@ -92,7 +94,7 @@ Run the simulation, physics, collision, and campaign-validation fixtures.
 Test held-key and press-only input paths.
 .TP
 .BI --render-test " [seed]"
-Write thirty-nine deterministic PPM scenes and check renderer purity.
+Write forty-seven deterministic PPM scenes and check renderer purity.
 .TP
 .B --sound-test
 Validate and offline-render every song and effect. Returns success even with no
@@ -125,8 +127,7 @@ Skip the Kitty graphics capability probe for controlled integration tests.
 .SH FILES
 .TP
 .I ${XDG_DATA_HOME:-$HOME/.local/share}/super-kilix/profile.v1
-Versioned, checksummed high score, deepest unlocked district, and sound
-preference. Written mode-0600 via a temporary file, fsync, atomic rename, and
+Versioned, checksummed high score, deepest unlocked district, flight pins, checkpoint and preferences. Written mode-0600 via a temporary file, fsync, atomic rename, and
 directory fsync; a corrupt or newer-format file is ignored.
 .SH SEE ALSO
 .BR kitty (1)
