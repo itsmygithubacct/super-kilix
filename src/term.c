@@ -11,6 +11,20 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+/* A terminal that is still opening its tab can answer the graphics probe
+ * late: give it longer, then probe once more, so a late reply still counts
+ * instead of ending the game before it starts. */
+static int start_terminal(kittyts_session *session, int input_fd,
+                          int output_fd, const kittyts_options *options)
+{
+    kittyts_options patient = *options;
+    if (patient.framebuffer.probe_timeout_ms < 3000)
+        patient.framebuffer.probe_timeout_ms = 3000;
+    if (kittyts_start(session, input_fd, output_fd, &patient) == 0) return 0;
+    if (errno != ENOTSUP) return -1;
+    return kittyts_start(session, input_fd, output_fd, &patient);
+}
+
 static kittyts_session terminal;
 static bool presentation_failed;
 static kittyin_gamepads pads;
@@ -36,7 +50,7 @@ bool term_init(int *out_width, int *out_height)
     options.framebuffer.max_height = 1440;
     if (getenv("SUPER_KILIX_SKIP_PROBE"))
         options.framebuffer.probe_graphics = false;
-    if (kittyts_start(&terminal, STDIN_FILENO, STDOUT_FILENO, &options) != 0)
+    if (start_terminal(&terminal, STDIN_FILENO, STDOUT_FILENO, &options) != 0)
         return false;
     *out_width = kittyts_width(&terminal);
     *out_height = kittyts_height(&terminal);

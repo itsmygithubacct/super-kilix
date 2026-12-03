@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Starting in a terminal that is still opening its tab no longer fails:
+  the graphics probe waits three seconds and runs once more when the
+  reply comes late, so `kilix games play` reaches the title screen.
+
 ## 0.2.4 · The Driftway
 
 - Added a rechargeable aerial brake and a collectible flight pin to each of the 32 vaults. Vault clears bank a chart emblem and resume point.
