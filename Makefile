@@ -57,7 +57,7 @@ $(VENDOR_OBJ): $(CHIP_SEQUENCER_DIR)/src/chip_sequencer.c \
                $(CHIP_SEQUENCER_DIR)/include/chip_sequencer.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
-test: $(BIN) clean-room-check test-cli
+test: $(BIN) clean-room-selftest clean-room-check test-cli
 	./$(BIN) --rules-test
 	./$(BIN) --input-test
 	./$(BIN) --sound-test
@@ -130,7 +130,10 @@ test-cli: $(BIN)
 		[ "$$status" -eq 2 ]
 
 # Clean-room guard: an original platformer that leaks no reference-game asset
-# files and names nothing forbidden anywhere in the shipped tree.
+# files and names nothing forbidden anywhere in the shipped tree.  Build outputs
+# (dependency files and objects) record the absolute build path, so they are
+# excluded: the check must not depend on where the checkout lives.
+CLEAN_ROOM_GREP = grep -R -i -E --exclude='*.d' --exclude='*.o'
 clean-room-check:
 	@bad=$$(find . \( -path './.git' -o -path './third_party' \) -prune -o \
 		-type f \( -iname '*.nes' -o -iname '*.nsf' -o -iname '*.chr' \
@@ -138,10 +141,23 @@ clean-room-check:
 		-o -iname '*.pal' \) -print); \
 		[ -z "$$bad" ] || { echo "reference-format files found:" >&2; \
 		echo "$$bad" >&2; exit 1; }
-	@! grep -R -i -E \
+	@! $(CLEAN_ROOM_GREP) \
 		'mario|luigi|goomba|koopa|bowser|nintendo|toad|peach|piranha|lakitu|buzzy|hammer *bro|super *mario|smb1?' \
 		src docs README.md
-	@! grep -R -i -E '[c]laude|[a]nthropic' src docs README.md
+	@! $(CLEAN_ROOM_GREP) '[c]laude|[a]nthropic' src docs README.md
+
+# Proves the guard ignores build outputs yet still catches a source file:
+# a dependency file and an object naming a banned word pass, a .c file fails.
+clean-room-selftest:
+	@set -eu; dir=$$(mktemp -d); \
+	trap 'rm -f "$$dir"/x.d "$$dir"/x.o "$$dir"/x.c; rmdir "$$dir"' EXIT HUP INT TERM; \
+	echo 'x.o: /build/goomba/x.h' >"$$dir/x.d"; \
+	echo 'goomba' >"$$dir/x.o"; \
+	! $(CLEAN_ROOM_GREP) 'goomba' "$$dir" >/dev/null || \
+		{ echo "clean-room-check scans build outputs" >&2; exit 1; }; \
+	echo '/* goomba */' >"$$dir/x.c"; \
+	$(CLEAN_ROOM_GREP) 'goomba' "$$dir" >/dev/null || \
+		{ echo "clean-room-check misses a source file" >&2; exit 1; }
 
 sanitize:
 	$(MAKE) clean
@@ -173,4 +189,4 @@ clean:
 
 -include $(OBJ:.o=.d)
 
-.PHONY: all test test-fast test-cli clean-room-check sanitize install uninstall clean
+.PHONY: all test test-fast test-cli clean-room-check clean-room-selftest sanitize install uninstall clean
