@@ -2079,13 +2079,14 @@ static int render_test(uint32_t seed)
 
 static int sound_test(void)
 {
-    /* Offline byte-determinism + song/SFX validation runs first: it needs no
-     * audio sink (it uses the chip-sequencer offline bounce path), so it gates
-     * the build whether or not a device exists.  A determinism/validation
-     * failure is a real regression and fails here. */
-    if (!sound_render_selfcheck()) {
-        fprintf(stderr, "sound-test: offline render is not byte-deterministic "
-                        "or a song failed validation\n");
+    /* Offline byte-determinism, song/SFX validation and the mix checks (volume
+     * steps, song loudness, effect levels, volume across a track change) run
+     * first: they need no audio sink (they use the chip-sequencer offline
+     * bounce path), so they gate the build whether or not a device exists.
+     * A failure is a real regression and fails here. */
+    if (!sound_render_selfcheck(true)) {
+        fprintf(stderr, "sound-test: offline render is not byte-deterministic, "
+                        "a song failed validation, or the mix is off\n");
         return 1;
     }
     /* Audio is optional and never fatal: --sound-test returns 0 with no sink. */

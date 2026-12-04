@@ -86,11 +86,45 @@ thruster drone (loop-controlled live). They are wired to the gameplay events
 (jump and land in the physics; stomp, kick, hurt, power-up, pickup, boss-hit, and
 exit in the interaction code).
 
-### Determinism
+### Mix and volume
 
-`--sound-test` first runs an offline gate (`sound_render_selfcheck`) that
-validates every song and effect and renders a fixed span of a district bed
-**twice** through the offline bounce path, asserting the two are byte-identical.
+Loudness is measured offline with ITU-R BS.1770 K-weighting: integrated loudness
+for the songs, the loudest 100 ms window for the short effects.
+
+- **Songs.** A per-song trim brings every song to -19 LUFS. The Warden Machine and
+  the vault-clear sting sit 1 LU higher, so the fight and the win land a little
+  harder. A trim can only cut, so the target is the level of the quietest bed,
+  Undertow (-20.2 LUFS, left as authored). Before the trims the songs spread from
+  -14.5 to -20.2 LUFS.
+- **Effects.** At full effect volume every one-shot peaks between -24 and -12
+  LUFS. Music ducks to 68% while an effect sounds. The held-thruster loop sits
+  lower, about -28 LUFS at full revs. Land and shell-kick were below that band
+  (-24.7 and -25.3) and were reworked: the land thud is firmer and longer, and
+  the shell-kick clang gained a thin falling pulse ring (now -21.2 and -17.5).
+  The thruster loop was raised from 0.10 + 0.16 x revs to 0.14 + 0.22 x revs.
+- **Volume levels.** The five settings are silent, -16, -10, -5 and 0 dB, so
+  each step is a similar change. The earlier linear 25/50/75/100% ramp gave -12,
+  -6, -2.5 and 0 dB.
+- **Volume across a track change.** Starting a song reset the music gain to
+  full, so from the first track change on the music ignored the volume setting,
+  0% included. The gain is now applied each time a song starts.
+
+All of this is original synthesis in `src/sound.c`. No samples or outside
+material are used.
+
+### Determinism and mix checks
+
+`--sound-test` first runs an offline gate (`sound_render_selfcheck`). It
+validates every song and effect, renders a fixed span of a district bed **twice**
+through the offline bounce path, and asserts that the two are byte-identical. It
+then bounces every song and effect, prints their loudness (songs at each volume
+level), and fails in any of these cases:
+
+- a trimmed song is more than 1.5 LU from its target;
+- an effect is outside its band;
+- a volume step is uneven;
+- the 50% setting does not hold across a track change.
+
 This runs with or without an audio sink and is exercised by both `make test` and
 `make sanitize`.
 
@@ -114,7 +148,11 @@ This runs with or without an audio sink and is exercised by both `make test` and
    character name, or publisher brand appears. Because this search covers the
    docs and the README, not just the source, every shipped document — including
    this one — states its claims *generically* and contains none of the tokens it
-   forbids. The exact literal set lives only in the `Makefile`.
+   forbids. The exact literal set lives only in the `Makefile`. Build outputs
+   (`*.d`, `*.o`) are skipped: they record the absolute build path, and the check
+   must not depend on where the checkout lives. `make clean-room-selftest` (run by
+   `make test`) proves that a dependency file naming a banned word passes and a
+   source file naming one fails.
 
 3. **No publishing-hygiene tokens.** A second case-insensitive `grep` over the
    same paths fails the build if a tooling-vendor string appears anywhere in the

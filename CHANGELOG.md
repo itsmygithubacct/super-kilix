@@ -4,9 +4,24 @@
 
 ### Fixed
 
+- The volume setting now holds across track changes. Starting a song reset the
+  music to full volume, so after the first district, boss or sting change the
+  music ignored the setting, 0% included.
+- The clean-room check no longer fails when the checkout path contains one of its
+  banned words: it skips the generated `*.d` and `*.o` files.
 - Starting in a terminal that is still opening its tab no longer fails:
   the graphics probe waits three seconds and runs once more when the
   reply comes late, so `kilix games play` reaches the title screen.
+
+### Changed
+
+- Even loudness: per-song trims bring the songs to -19 LUFS (boss theme and
+  clear sting to -18), down from a -14.5 to -20.2 spread. The land and shell-kick
+  effects were reworked to read over the music, and the thruster loop is louder.
+- The five volume levels are now silent, -16, -10, -5 and 0 dB, replacing a
+  linear ramp whose top two steps sounded almost the same.
+- `--sound-test` prints song and effect loudness and fails when the mix drifts.
+- Added a CI workflow: `make test` and `make sanitize` with a recursive checkout.
 
 ## 0.2.4 · The Driftway
 

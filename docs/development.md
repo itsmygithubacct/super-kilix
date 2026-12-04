@@ -58,7 +58,7 @@ Headless modes (no terminal required):
 | `--rules-test` | simulation, physics, collision, and campaign-validation fixtures |
 | `--input-test` | held-key and press-only input-funnel fixtures |
 | `--render-test [seed]` | writes 47 deterministic PPM scenes and checks renderer purity |
-| `--sound-test` | validates and offline-renders every song and effect; never fatal without a sink |
+| `--sound-test` | validates and offline-renders every song and effect, prints their loudness and checks the mix; never fatal without a sink |
 | `--dump-level N` | inspect one vault's annotated layout |
 | `--dump-campaign` | print the complete generated manifest |
 | `--version` / `--help` | version string / usage |

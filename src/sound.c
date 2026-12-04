@@ -21,6 +21,8 @@
 #include "chip_sequencer.h"
 
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -573,16 +575,16 @@ static const chipseq_song song_jump = {
 };
 
 /* --- Land: Noise (dull LONG thud) + a low Triangle tick. -------------------- */
-static const int8_t sland_nv[] = { 44,26,12,3,0 };
-static const chipseq_seq sland_nv_s = { sland_nv, 5, SEQ_ONCE };
-static const int8_t sland_tv[] = { 48,30,14,4,0 };
-static const chipseq_seq sland_tv_s = { sland_tv, 5, SEQ_ONCE };
+static const int8_t sland_nv[] = { 58,38,20,8,2,0 };
+static const chipseq_seq sland_nv_s = { sland_nv, 6, SEQ_ONCE };
+static const int8_t sland_tv[] = { 62,44,26,12,4,0 };
+static const chipseq_seq sland_tv_s = { sland_tv, 6, SEQ_ONCE };
 static const chipseq_instrument sland_inst[] = {
     { .name = "thud", .wave = CHIPSEQ_WAVE_NOISE, .noise_mode = CHIPSEQ_NOISE_LONG, .vol_seq = &sland_nv_s },
     { .name = "tick", .wave = CHIPSEQ_WAVE_TRIANGLE, .tri_steps = 32, .vol_seq = &sland_tv_s },
 };
 static const chipseq_cell sland_cells[] = {
-    CS_N(C,3,0,56), CS_N(C,2,1,56),
+    CS_N(C,3,0,62), CS_N(C,2,1,62),
     CS__,           CS__,
 };
 static const chipseq_pattern sland_pats[] = { { sland_cells, 2 } };
@@ -618,21 +620,31 @@ static const chipseq_song song_stomp = {
     .rows_per_beat = 4, .ticks_per_row = 4, .bpm_q8 = CHIPSEQ_BPM(120),
 };
 
-/* --- Shell-kick: a metallic descending clang (Noise SHORT + a falling pitch). --- */
+/* --- Shell-kick: a metallic descending clang (Noise SHORT + a falling pitch)
+ *     over a thin Pulse ring that falls with it, so the kick reads in the mix. --- */
 static const int8_t ssk_v[] = { 60,42,26,14,6,0 };
 static const chipseq_seq ssk_v_s = { ssk_v, 6, SEQ_ONCE };
 static const int8_t ssk_p[] = { 0,-16,-34,-54,-74 };
 static const chipseq_seq ssk_p_s = { ssk_p, 5, SEQ_ONCE };
+static const int8_t ssk_rv[] = { 58,50,40,30,22,14,8,3,0 };
+static const chipseq_seq ssk_rv_s = { ssk_rv, 9, SEQ_ONCE };
+static const int8_t ssk_rp[] = { 0,-6,-12,-18,-24,-30,-36 };
+static const chipseq_seq ssk_rp_s = { ssk_rp, 7, SEQ_ONCE };
 static const chipseq_instrument ssk_inst[] = {
     { .name = "clang", .wave = CHIPSEQ_WAVE_NOISE, .noise_mode = CHIPSEQ_NOISE_SHORT,
       .vol_seq = &ssk_v_s, .pitch_seq = &ssk_p_s },
+    { .name = "ring", .wave = CHIPSEQ_WAVE_PULSE, .duty = CHIPSEQ_DUTY_12,
+      .vol_seq = &ssk_rv_s, .pitch_seq = &ssk_rp_s },
 };
-static const chipseq_cell ssk_cells[] = { CS_N(C,4,0,60), CS__ };
+static const chipseq_cell ssk_cells[] = {
+    CS_N(C,4,0,60), CS_N(E,5,1,56),
+    CS__,           CS__,
+};
 static const chipseq_pattern ssk_pats[] = { { ssk_cells, 2 } };
 static const chipseq_song song_shell_kick = {
-    .name = "sfx-shell-kick", .instruments = ssk_inst, .instrument_count = 1,
+    .name = "sfx-shell-kick", .instruments = ssk_inst, .instrument_count = 2,
     .patterns = ssk_pats, .pattern_count = 1, .order = one_order, .order_length = 1,
-    .loop_order = CHIPSEQ_NO_LOOP, .channels = 1,
+    .loop_order = CHIPSEQ_NO_LOOP, .channels = 2,
     .rows_per_beat = 4, .ticks_per_row = 5, .bpm_q8 = CHIPSEQ_BPM(120),
 };
 
@@ -808,6 +820,11 @@ static const chipseq_song song_jet = {
     .rows_per_beat = 4, .ticks_per_row = 6, .bpm_q8 = CHIPSEQ_BPM(120),
 };
 
+/* Held-thruster loop gain: JET_BASE_VOL at a crawl, plus JET_REV_VOL at full
+ * run speed.  A steady hiss sits well under the music on purpose. */
+#define JET_BASE_VOL 0.14f
+#define JET_REV_VOL  0.22f
+
 static const chipseq_song *const sfx_table[SFX_COUNT] = {
     [SFX_JUMP]       = &song_jump,
     [SFX_LAND]       = &song_land,
@@ -834,6 +851,56 @@ static bool    started;
 static bool    enabled = true;
 static int     jet_handle = -1;
 static int     cur_music = MUS_NONE;
+
+/* Settings volume (G.volume 0..4) -> linear gain: silent, then -16, -10, -5 and
+ * 0 dB, so each step is a similar, clearly audible change in loudness.  (The
+ * old linear 25/50/75/100% ramp was -12, -6, -2.5 and 0 dB: the top two steps
+ * were nearly indistinguishable and the bottom one was a cliff.) */
+static const float level_gain[5] = { 0.0f, 0.158f, 0.316f, 0.562f, 1.0f };
+
+static float volume_gain(void)
+{
+    int level = G.volume < 0 ? 0 : G.volume > 4 ? 4 : G.volume;
+    return level_gain[level];
+}
+
+/* Per-song trims that bring every song to MUSIC_TARGET_LUFS, integrated
+ * loudness per ITU-R BS.1770 as measured offline by --sound-test (which fails
+ * if a trimmed song drifts more than MUSIC_TOLERANCE_LU from the target).  A
+ * trim can only cut, so the target sits at the quietest bed, Undertow.  The
+ * Warden Machine and the clear sting are trimmed to 1 LU over the target, so
+ * the fight and the win land a little harder. */
+#define MUSIC_TARGET_LUFS   (-19.0)
+#define MUSIC_TOLERANCE_LU  1.5
+static const float music_trim[MUS_COUNT] = {
+    [MUS_TITLE]          = 0.661f,
+    [MUS_RUST_FLATS]     = 0.676f,
+    [MUS_COIL_WARRENS]   = 1.0f,
+    [MUS_NULL_TIDE]      = 0.794f,
+    [MUS_RAIL_SPIRES]    = 0.692f,
+    [MUS_CINDERWORKS]    = 0.813f,
+    [MUS_DROWNED_CELLS]  = 1.0f,
+    [MUS_EMBER_CONDUITS] = 0.692f,
+    [MUS_WARDEN_VAULT]   = 0.741f,
+    [MUS_BOSS]           = 0.684f,
+    [MUS_CLEAR]          = 0.668f,
+    [MUS_GAMEOVER]       = 0.822f,
+};
+
+static float music_gain(int track)
+{
+    if (track < 0 || track >= MUS_COUNT) return 0.0f;
+    return volume_gain() * music_trim[track];
+}
+
+/* Start a track and apply its gain.  chipseq_music_play resets the music gain
+ * to unity, so the gain is set again right after it (commands apply in order):
+ * without this, every track change ignored the volume setting, 0% included. */
+static void music_start(chipseq *s, int track, bool loop)
+{
+    (void)chipseq_music_play(s, music_table[track], loop, NULL, 0);
+    (void)chipseq_music_set_volume(s, music_gain(track));
+}
 
 /* Ratio-pitch (the sound_play API's units) -> chip-sequencer semitone transpose.
  * Runs on the game thread only (never the render path), so libm is fine here. */
@@ -898,14 +965,15 @@ bool sound_is_enabled(void)
 
 void sound_volume(void)
 {
-    if (started) chipseq_music_set_volume(&seq, (float)G.volume / 4.0f);
+    if (started && cur_music >= 0) chipseq_music_set_volume(&seq, music_gain(cur_music));
 }
 
 void sound_play(int id, float volume, float pitch)
 {
     if (!started || !enabled) return;
     if (id < 0 || id >= SFX_COUNT || id == SFX_JET) return;   /* JET is loop-only (via sound_jet) */
-    (void)chipseq_sfx_play(&seq, sfx_table[id], volume * (float)G.volume / 4.0f, pitch_semitones(pitch), false);
+    (void)chipseq_sfx_play(&seq, sfx_table[id], clampf(volume, 0.0f, 1.0f) * volume_gain(),
+                           pitch_semitones(pitch), false);
 }
 
 void sound_jet(bool active, float intensity)
@@ -916,8 +984,8 @@ void sound_jet(bool active, float intensity)
         jet_handle = -1;
         return;
     }
-    float vol = 0.10f + clampf(intensity, 0.0f, 1.0f) * 0.16f;
-    vol *= (float)G.volume / 4.0f;
+    float vol = JET_BASE_VOL + clampf(intensity, 0.0f, 1.0f) * JET_REV_VOL;
+    vol *= volume_gain();
     int transpose = (int)(clampf(intensity, 0.0f, 1.0f) * 5.0f);   /* revving raises the hiss */
     if (jet_handle > 0 && chipseq_sfx_active(&seq, jet_handle)) {
         chipseq_sfx_set(&seq, jet_handle, vol, transpose);
@@ -935,13 +1003,211 @@ void sound_music(int track)
     /* Beds, the title fanfare, and the boss theme loop; the one-shot stings (clear /
      * game-over) ring out once and stop. */
     bool loop = (track != MUS_CLEAR && track != MUS_GAMEOVER);
-    (void)chipseq_music_play(&seq, music_table[track], loop, NULL, 0);
+    music_start(&seq, track, loop);
+}
+
+/* =====================================================================
+ *  Loudness checks (offline only: --sound-test; never the render path)
+ *
+ *  ITU-R BS.1770 K-weighting (a high-shelf pre-filter and an RLB high-pass,
+ *  designed for SOUND_RATE), then mean-square energy over sliding windows.
+ *  "Integrated" is the gated 400 ms block measure used for the songs;
+ *  "short peak" is the loudest 100 ms window, used for the brief effects.
+ * ===================================================================== */
+
+typedef struct { double b0, b1, b2, a1, a2, z1, z2; } biquad;
+
+static double biquad_run(biquad *q, double x)
+{
+    double y = q->b0 * x + q->z1;
+    q->z1 = q->b1 * x - q->a1 * y + q->z2;
+    q->z2 = q->b2 * x - q->a2 * y;
+    return y;
+}
+
+static void kweight_init(biquad k[2], double fs)
+{
+    const double pi = 3.14159265358979323846;
+    double A = pow(10.0, 4.0 / 40.0), w0 = 2.0 * pi * 1500.0 / fs;
+    double al = sin(w0) / (2.0 * (1.0 / sqrt(2.0))), c = cos(w0), r = sqrt(A);
+    double a0 = (A + 1) - (A - 1) * c + 2 * r * al;
+    k[0] = (biquad){ A * ((A + 1) + (A - 1) * c + 2 * r * al) / a0,
+                     -2 * A * ((A - 1) + (A + 1) * c) / a0,
+                     A * ((A + 1) + (A - 1) * c - 2 * r * al) / a0,
+                     2 * ((A - 1) - (A + 1) * c) / a0,
+                     ((A + 1) - (A - 1) * c - 2 * r * al) / a0, 0, 0 };
+    w0 = 2.0 * pi * 38.0 / fs;
+    al = sin(w0) / (2.0 * 0.5);
+    c = cos(w0);
+    a0 = 1 + al;
+    k[1] = (biquad){ (1 + c) / 2 / a0, -(1 + c) / a0, (1 + c) / 2 / a0,
+                     -2 * c / a0, (1 - al) / a0, 0, 0 };
+}
+
+static double lufs_of(double mean_square)
+{
+    return -0.691 + 10.0 * log10(mean_square + 1e-12);
+}
+
+typedef struct { double integrated, short_peak; } loudness;
+
+/* Measures a mono s16 buffer.  Returns false only on allocation failure. */
+static bool measure_loudness(const int16_t *pcm, size_t n, loudness *out)
+{
+    const size_t block = SOUND_RATE * 4 / 10, step = SOUND_RATE / 10;   /* 400 ms / 100 ms */
+    const size_t win = SOUND_RATE / 10, hop = SOUND_RATE / 100;         /* 100 ms / 10 ms */
+    size_t len = n < block ? block : n;                                 /* zero-pad short sounds */
+    double *sum = malloc((len + 1) * sizeof *sum);                      /* prefix sums of y^2 */
+    if (!sum) return false;
+    biquad k[2];
+    kweight_init(k, SOUND_RATE);
+    sum[0] = 0.0;
+    for (size_t i = 0; i < len; i++) {
+        double x = i < n ? pcm[i] / 32768.0 : 0.0;
+        double y = biquad_run(&k[1], biquad_run(&k[0], x));
+        sum[i + 1] = sum[i] + y * y;
+    }
+    double peak = 0.0;
+    for (size_t i = 0; i + win <= len; i += hop) {
+        double ms = (sum[i + win] - sum[i]) / (double)win;
+        if (ms > peak) peak = ms;
+    }
+    /* Gated integration: absolute gate -70 LUFS, then relative gate -10 LU. */
+    double gated = 0.0, kept = 0.0;
+    for (int pass = 0; pass < 2; pass++) {
+        double gate = pass == 0 ? -70.0 : lufs_of(kept > 0 ? gated / kept : 0.0) - 10.0;
+        double total = 0.0, count = 0.0;
+        for (size_t i = 0; i + block <= len; i += step) {
+            double ms = (sum[i + block] - sum[i]) / (double)block;
+            if (lufs_of(ms) > gate) { total += ms; count += 1.0; }
+        }
+        gated = total;
+        kept = count;
+    }
+    free(sum);
+    out->integrated = lufs_of(kept > 0 ? gated / kept : 0.0);
+    out->short_peak = lufs_of(peak);
+    return true;
+}
+
+static double gain_db(double gain)
+{
+    return gain > 0.0 ? 20.0 * log10(gain) : -INFINITY;
+}
+
+/* One-shot effects, at full effect volume, must land in this short-peak band:
+ * loud enough to read over the ducked music, never louder than the stings. */
+#define SFX_FLOOR_LUFS   (-24.0)
+#define SFX_CEILING_LUFS (-12.0)
+/* The held-thruster loop at full revs sits lower, under the music. */
+#define JET_FLOOR_LUFS   (-30.0)
+
+/* Bounces every song and effect offline, prints their loudness (songs at each
+ * volume level), and checks the mix rules above.  verbose=false checks only. */
+static bool loudness_selfcheck(bool verbose)
+{
+    chipseq_options opt;
+    chipseq_options_init(&opt);
+    opt.sample_rate = SOUND_RATE;
+    char err[128];
+    bool ok = true;
+
+    for (int lv = 1; lv < 5; lv++)       /* each step 4..7 dB, rising */
+        if (!(level_gain[lv] > level_gain[lv - 1]) ||
+            (lv > 1 && (gain_db(level_gain[lv]) - gain_db(level_gain[lv - 1]) < 4.0 ||
+                        gain_db(level_gain[lv]) - gain_db(level_gain[lv - 1]) > 7.0))) {
+            fprintf(stderr, "sound-test: volume step %d is uneven\n", lv);
+            ok = false;
+        }
+
+    if (verbose)
+        printf("loudness: songs (integrated LUFS, trimmed; target %.1f) at volume 100/75/50/25%%\n",
+               MUSIC_TARGET_LUFS);
+    for (int i = 0; i < MUS_COUNT; i++) {
+        bool sting = (i == MUS_CLEAR || i == MUS_GAMEOVER);
+        size_t n = 0;
+        int16_t *pcm = chipseq_render_song(music_table[i], &opt,
+                                           sting ? 0 : (uint64_t)SOUND_RATE * 20, &n, err, sizeof err);
+        loudness l;
+        if (!pcm || !measure_loudness(pcm, n, &l)) { chipseq_pcm_free(pcm); return false; }
+        chipseq_pcm_free(pcm);
+        double trimmed = l.integrated + gain_db(music_trim[i]);
+        bool in = fabs(trimmed - MUSIC_TARGET_LUFS) <= MUSIC_TOLERANCE_LU;
+        if (verbose)
+            printf("  %-20s raw %6.1f  trim %5.2f  %6.1f %6.1f %6.1f %6.1f%s\n",
+                   music_table[i]->name, l.integrated, (double)music_trim[i], trimmed,
+                   trimmed + gain_db(level_gain[3]), trimmed + gain_db(level_gain[2]),
+                   trimmed + gain_db(level_gain[1]), in ? "" : "  OUT OF RANGE");
+        if (!in) {
+            fprintf(stderr, "sound-test: %s is %.1f LUFS, target %.1f +/- %.1f\n",
+                    music_table[i]->name, trimmed, MUSIC_TARGET_LUFS, MUSIC_TOLERANCE_LU);
+            ok = false;
+        }
+    }
+
+    if (verbose) printf("loudness: effects (loudest 100 ms, LUFS, at full effect volume)\n");
+    for (int i = 0; i < SFX_COUNT; i++) {
+        bool jet = (i == SFX_JET);
+        size_t n = 0;
+        int16_t *pcm = chipseq_render_song(sfx_table[i], &opt,
+                                           jet ? (uint64_t)SOUND_RATE : 0, &n, err, sizeof err);
+        loudness l;
+        if (!pcm || !measure_loudness(pcm, n, &l)) { chipseq_pcm_free(pcm); return false; }
+        chipseq_pcm_free(pcm);
+        double level = l.short_peak + (jet ? gain_db(JET_BASE_VOL + JET_REV_VOL) : 0.0);
+        double floor = jet ? JET_FLOOR_LUFS : SFX_FLOOR_LUFS;
+        bool in = level >= floor && level <= SFX_CEILING_LUFS;
+        if (verbose)
+            printf("  %-20s %6.1f%s%s\n", sfx_table[i]->name, level,
+                   jet ? "  (loop at full revs)" : "", in ? "" : "  OUT OF RANGE");
+        if (!in) {
+            fprintf(stderr, "sound-test: %s is %.1f LUFS, allowed %.1f..%.1f\n",
+                    sfx_table[i]->name, level, floor, SFX_CEILING_LUFS);
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+/* The volume setting survives a track change: start a track at 50%, start a
+ * second one, and its output must stay at the 50% gain, not jump to unity. */
+static bool volume_survives_track_change(void)
+{
+    chipseq_options opt;
+    chipseq_options_init(&opt);
+    opt.sample_rate = SOUND_RATE;
+    const size_t frames = SOUND_RATE * 2;
+    int16_t *buf = malloc(frames * sizeof *buf);
+    if (!buf) return false;
+    double energy[2] = { 0.0, 0.0 };
+    int saved = G.volume;
+    for (int pass = 0; pass < 2; pass++) {
+        chipseq s;
+        if (!chipseq_init(&s, &opt)) { free(buf); G.volume = saved; return false; }
+        G.volume = pass == 0 ? 4 : 2;
+        music_start(&s, MUS_TITLE, true);
+        chipseq_render_s16(&s, buf, SOUND_RATE / 4);
+        music_start(&s, MUS_BOSS, true);              /* the track change under test */
+        chipseq_render_s16(&s, buf, frames);
+        for (size_t i = 0; i < frames; i++) energy[pass] += (double)buf[i] * buf[i];
+        chipseq_shutdown(&s);
+    }
+    G.volume = saved;
+    free(buf);
+    double ratio_db = 10.0 * log10((energy[1] + 1.0) / (energy[0] + 1.0));
+    bool ok = fabs(ratio_db - gain_db(level_gain[2])) < 0.5;
+    if (!ok)
+        fprintf(stderr, "sound-test: after a track change 50%% volume is %.1f dB, want %.1f\n",
+                ratio_db, gain_db(level_gain[2]));
+    return ok;
 }
 
 /* Offline byte-determinism + validation gate (no sink needed).  Validates every
  * SFX and music song, then renders a fixed span of the RUST FLATS bed twice
- * through the offline bounce path and asserts the two are byte-identical. */
-bool sound_render_selfcheck(void)
+ * through the offline bounce path and asserts the two are byte-identical.
+ * Then checks the mix: volume steps, song trims, effect levels, and that the
+ * volume setting survives a track change. */
+bool sound_render_selfcheck(bool verbose)
 {
     char err[128];
     for (int i = 0; i < SFX_COUNT; i++)
@@ -960,7 +1226,10 @@ bool sound_render_selfcheck(void)
               memcmp(a, b, n0 * sizeof *a) == 0;
     chipseq_pcm_free(a);
     chipseq_pcm_free(b);
-    return ok;
+    if (!ok) return false;
+    bool mix_ok = loudness_selfcheck(verbose);
+    bool volume_ok = volume_survives_track_change();
+    return mix_ok && volume_ok;
 }
 
 /* A short blocking gap so a human running --sound-test with a live sink hears

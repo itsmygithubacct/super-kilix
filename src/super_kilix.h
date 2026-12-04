@@ -692,7 +692,7 @@ bool sound_is_enabled(void);
 void sound_play(int id, float volume, float pitch);
 void sound_jet(bool active, float intensity);
 void sound_music(int track);          /* switch the live music track (MUS_*) */
-bool sound_render_selfcheck(void);    /* offline byte-determinism check (no sink) */
+bool sound_render_selfcheck(bool verbose); /* offline determinism + mix checks (no sink) */
 void sound_selftest_play(void);       /* --sound-test: play every SFX + song */
 
 #endif
