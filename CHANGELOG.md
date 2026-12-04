@@ -22,6 +22,9 @@
   linear ramp whose top two steps sounded almost the same.
 - `--sound-test` prints song and effect loudness and fails when the mix drifts.
 - Added a CI workflow: `make test` and `make sanitize` with a recursive checkout.
+- Moved to kilix-game-sdk d86342a (v0.7.0 with the clean-quit terminal session),
+  the SDK commit kilix-games uses. All 47 render fixtures and the selftest
+  state are byte-identical to the previous pin.
 
 ## 0.2.4 · The Driftway
 
