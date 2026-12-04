@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- saves work when ~/.local/share is a symlink.
 - The volume setting now holds across track changes. Starting a song reset the
   music to full volume, so after the first district, boss or sting change the
   music ignored the setting, 0% included.
