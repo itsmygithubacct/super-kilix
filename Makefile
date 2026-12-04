@@ -159,9 +159,16 @@ clean-room-selftest:
 	$(CLEAN_ROOM_GREP) 'goomba' "$$dir" >/dev/null || \
 		{ echo "clean-room-check misses a source file" >&2; exit 1; }
 
+# The sanitizer build gets its own kit archive (build/kit-sanitize): the kit's
+# make only checks sources, so sharing the normal archive either skipped the
+# kit's instrumentation or left an instrumented archive behind for the plain
+# rebuild below, which then failed to link.
+SANITIZE_KIT_BUILD_DIR = $(CURDIR)/build/kit-sanitize
+
 sanitize:
 	$(MAKE) clean
-	$(MAKE) CFLAGS='-O1 -g -Wall -Wextra -Wpedantic -std=c11 -ffp-contract=off -fsanitize=address,undefined -fno-omit-frame-pointer' \
+	$(MAKE) KILIX_GAME_KIT_BUILD_DIR='$(SANITIZE_KIT_BUILD_DIR)' \
+		CFLAGS='-O1 -g -Wall -Wextra -Wpedantic -std=c11 -ffp-contract=off -fsanitize=address,undefined -fno-omit-frame-pointer' \
 		LDFLAGS='-fsanitize=address,undefined'
 	./$(BIN) --rules-test
 	./$(BIN) --input-test

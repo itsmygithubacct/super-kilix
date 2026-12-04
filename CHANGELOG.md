@@ -9,6 +9,9 @@
   music ignored the setting, 0% included.
 - The clean-room check no longer fails when the checkout path contains one of its
   banned words: it skips the generated `*.d` and `*.o` files.
+- `make sanitize` builds the kit into its own archive (`build/kit-sanitize`).
+  Before, it either reused an uninstrumented kit or, from a clean checkout, left
+  an instrumented one behind that broke the plain rebuild at its end.
 - Starting in a terminal that is still opening its tab no longer fails:
   the graphics probe waits three seconds and runs once more when the
   reply comes late, so `kilix games play` reaches the title screen.
